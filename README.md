@@ -37,3 +37,7 @@ npm run matrix
 ```
 
 See `evals/README.md` for suite and experiment details.
+
+## Attribution
+
+`skills/bro`, `skills/blast-radius`, and `skills/unslop` originate from or adapt Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) plugin in `cursor/plugins`, licensed under MIT. See `THIRD_PARTY_NOTICES.md` for the full license text and adaptation notes.

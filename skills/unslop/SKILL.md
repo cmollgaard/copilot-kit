@@ -1,6 +1,10 @@
 ---
 name: unslop
 description: "Use before writing or editing documentation files, READMEs, RFCs, PR descriptions, commit messages, issues, comments, emails, Slack or Teams messages, or any prose meant for another person. Shapes writing to respect the reader's time, applies technical-doc standards, and cuts AI tells."
+license: MIT
+metadata:
+  upstream: https://github.com/cursor/plugins/tree/main/pstack
+  author: Lauren Tan
 ---
 
 # Unslop
