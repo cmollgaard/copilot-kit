@@ -49,6 +49,22 @@ else
   echo "Linked evals -> ${REPO_ROOT}/evals"
 fi
 
+if [[ -d "${REPO_ROOT}/scripts" ]]; then
+  scripts_dest="${TARGET_ROOT}/scripts"
+  rm -rf "$scripts_dest"
+  if [[ "$COPY" -eq 1 ]]; then
+    cp -R "${REPO_ROOT}/scripts" "$scripts_dest"
+    echo "Copied scripts directory"
+  else
+    ln -s "${REPO_ROOT}/scripts" "$scripts_dest"
+    echo "Linked scripts -> ${REPO_ROOT}/scripts"
+  fi
+fi
+
 if [[ ! -f "${TARGET_ROOT}/instructions/machine-local.instructions.md" ]]; then
   echo "Note: copy instructions/machine-local.instructions.example.md to ${TARGET_ROOT}/instructions/machine-local.instructions.md for host-specific defaults."
+fi
+
+if [[ ! -f "${TARGET_ROOT}/knowledge-roots.json" ]]; then
+  echo "Note: copy config/knowledge-roots.example.json to ${TARGET_ROOT}/knowledge-roots.json to configure personal or work OneDrive knowledge roots."
 fi

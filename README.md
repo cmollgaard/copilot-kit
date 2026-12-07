@@ -4,13 +4,14 @@ Portable Copilot skills, global personal defaults, and Vally evals calibrated fo
 
 ## Layout
 
-- `skills/` holds portable personal skills. `unslop` and `staged-ops` auto-trigger; the remaining seven set `disable-model-invocation: true`.
+- `skills/` holds portable personal skills. `unslop` and `staged-ops` auto-trigger; the remaining nine set `disable-model-invocation: true`.
 - `instructions/personal-defaults.instructions.md` holds portable global defaults. Machine-specific rules stay outside git in `~/.copilot/instructions/machine-local.instructions.md`, using `instructions/machine-local.instructions.example.md` as a starting template.
-- `evals/` holds the pinned Vally suite, fixtures, Node program graders, and A/B or multi-model experiments.
+- `scripts/knowledge_graph.py` and `config/knowledge-roots.example.json` back the `mine-session-knowledge` and `knowledge-graph` skills. Each profile (`personal`, `work`, or custom) keeps atomic Markdown notes and a compiled central Graphify graph under its own OneDrive folder, while AST caches and temporary session exports stay outside OneDrive in local app cache.
+- `evals/` holds the pinned Vally suite, fixtures, Node program graders, unit tests, and A/B or multi-model experiments.
 
 ## Install on a machine
 
-On Windows, link skills, `personal-defaults.instructions.md`, and `evals/` into `~/.copilot/` without touching machine-local instructions:
+On Windows, link skills, `personal-defaults.instructions.md`, `scripts/`, and `evals/` into `~/.copilot/` without touching machine-local config:
 
 ```powershell
 .\install.ps1
@@ -23,6 +24,16 @@ On macOS or Linux:
 ```
 
 Pass `-Copy` on Windows or `--copy` on macOS and Linux to copy files instead of linking them.
+
+## Knowledge graph POC
+
+Install Graphify with Leiden clustering once, then copy `config/knowledge-roots.example.json` to `~/.copilot/knowledge-roots.json` and point each profile (`personal`, `work`) at its OneDrive root and local repos:
+
+```powershell
+uv tool install "graphifyy[leiden]"
+uv tool run --from graphifyy python $HOME/.copilot/scripts/knowledge_graph.py profiles
+uv tool run --from graphifyy python $HOME/.copilot/scripts/knowledge_graph.py compile --profile personal
+```
 
 ## Run evals
 

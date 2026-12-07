@@ -1,0 +1,33 @@
+{
+  "default_profile": "personal",
+  "profiles": {
+    "personal": {
+      "root": "C:\\Users\\YOUR_USER\\OneDrive\\copilot-knowledge",
+      "repo_patterns": [
+        "your-github-user/*"
+      ],
+      "repos": {
+        "home_server": {
+          "repo": "your-github-user/home_server",
+          "path": "C:\\Users\\YOUR_USER\\Projects\\home_server"
+        },
+        "copilot-kit": {
+          "repo": "your-github-user/copilot-kit",
+          "path": "C:\\Users\\YOUR_USER\\Projects\\copilot-kit"
+        }
+      }
+    },
+    "work": {
+      "root": "C:\\Users\\YOUR_USER\\OneDrive - YourOrg\\copilot-knowledge",
+      "repo_patterns": [
+        "your-org/*"
+      ],
+      "repos": {
+        "service-a": {
+          "repo": "your-org/service-a",
+          "path": "C:\\Users\\YOUR_USER\\Work\\service-a"
+        }
+      }
+    }
+  }
+}

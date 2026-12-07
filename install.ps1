@@ -8,6 +8,7 @@ $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SkillsTarget = Join-Path $TargetRoot "skills"
 $InstructionsTarget = Join-Path $TargetRoot "instructions"
 $EvalsTarget = Join-Path $TargetRoot "evals"
+$ScriptsTarget = Join-Path $TargetRoot "scripts"
 
 New-Item -ItemType Directory -Path $SkillsTarget -Force | Out-Null
 New-Item -ItemType Directory -Path $InstructionsTarget -Force | Out-Null
@@ -65,7 +66,24 @@ if ($Copy) {
   Write-Output "Linked evals -> $evalsSrc"
 }
 
+$scriptsSrc = Join-Path $RepoRoot "scripts"
+if (Test-Path -LiteralPath $scriptsSrc) {
+  Remove-ExistingPath $ScriptsTarget
+  if ($Copy) {
+    Copy-Item -LiteralPath $scriptsSrc -Destination $ScriptsTarget -Recurse -Force
+    Write-Output "Copied scripts directory"
+  } else {
+    New-Item -ItemType Junction -Path $ScriptsTarget -Target $scriptsSrc | Out-Null
+    Write-Output "Linked scripts -> $scriptsSrc"
+  }
+}
+
 $machineLocal = Join-Path $InstructionsTarget "machine-local.instructions.md"
 if (-not (Test-Path -LiteralPath $machineLocal)) {
   Write-Output "Note: $machineLocal does not exist yet. Copy instructions/machine-local.instructions.example.md there if you need host-specific defaults."
+}
+
+$knowledgeRoots = Join-Path $TargetRoot "knowledge-roots.json"
+if (-not (Test-Path -LiteralPath $knowledgeRoots)) {
+  Write-Output "Note: $knowledgeRoots does not exist yet. Copy config/knowledge-roots.example.json there to configure personal or work OneDrive knowledge roots."
 }
