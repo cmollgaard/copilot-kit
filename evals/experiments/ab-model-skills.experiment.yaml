@@ -1,0 +1,23 @@
+# Controlled A/B comparison of auto-invoked skills (unslop and staged-ops) with skills absent versus enabled.
+name: ab-model-skills
+
+evals:
+  - ../cases/unslop/eval.yaml
+  - ../cases/staged-ops/eval.yaml
+
+execution:
+  workers: 4
+
+vary:
+  - /environment/skills
+
+baseline: control
+
+variants:
+  control:
+    environment:
+      skills: []
+  treatment:
+    environment:
+      skills:
+        - ../../skills/${eval.parent}

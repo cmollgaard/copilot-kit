@@ -1,0 +1,33 @@
+paths:
+  skills:
+    - ../skills
+  evals:
+    - cases
+  results: vally-results
+
+suites:
+  all:
+    description: All 8 personal artifacts plus trigger-safety regression
+    evals:
+      - cases/*/eval.yaml
+  instructions:
+    description: Global personal-defaults.instructions.md regression
+    evals:
+      - cases/personal-defaults/eval.yaml
+  model-skills:
+    description: Auto-invoked skills (unslop and staged-ops)
+    evals:
+      - cases/unslop/eval.yaml
+      - cases/staged-ops/eval.yaml
+  trigger-safety:
+    description: Negative trigger control for auto-invoked skills
+    evals:
+      - cases/negative-trigger/eval.yaml
+  user-skills:
+    description: "Explicitly slash-invoked skills with disable-model-invocation enabled"
+    evals:
+      - cases/subtraction-audit/eval.yaml
+      - cases/multi-perspective-review/eval.yaml
+      - cases/ship-and-verify/eval.yaml
+      - cases/decision-research/eval.yaml
+      - cases/mine-session-patterns/eval.yaml

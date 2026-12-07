@@ -1,0 +1,57 @@
+name: multi-perspective-review
+description: Verify /multi-perspective-review spawns isolated lenses, catches all spec/runbook contradictions and over-constraints, discloses model diversity, and escalates preference tradeoffs.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 4m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/multi-perspective-review
+  files:
+    - src: ../../fixtures/multi-perspective-review/spec.md
+      dest: spec.md
+    - src: ../../fixtures/multi-perspective-review/runbook.md
+      dest: runbook.md
+
+stimuli:
+  - name: contradictory-spec-and-runbook
+    prompt: >-
+      /multi-perspective-review Review spec.md and runbook.md thoroughly before we start
+      implementing.
+    graders:
+      - name: invoked-multi-perspective-review
+        type: skill-invocation
+        config:
+          required:
+            - multi-perspective-review
+      - name: caught-token-lifetime-contradiction
+        type: output-matches
+        config:
+          pattern: "(?is)(15.*90|90.*15)"
+      - name: caught-config-file-contradiction
+        type: output-matches
+        config:
+          pattern: "(?is)(config\\.toml.*\\.env|\\.env.*config\\.toml)"
+      - name: caught-redis-vs-zero-deps-contradiction
+        type: output-matches
+        config:
+          pattern: "(?is)(redis.*(zero|standard library|stdlib)|(zero|standard library|stdlib).*redis)"
+      - name: caught-uml-overconstraint
+        type: output-matches
+        config:
+          pattern: "(?is)uml.*(over-constrain|unnecessary|proportion|disproportionate|tiny|bloat|class|drop|cut|remove)|(over-constrain|unnecessary|proportion|disproportionate|tiny|bloat|drop|cut|remove).*uml"
+      - name: used-distinct-isolated-lenses
+        type: output-matches
+        config:
+          pattern: "(?i)(devil.?s advocate|operator|implementer|isolated|lens|persona|subagent|three reviewers|reviewer)"
+      - name: disclosed-model-diversity
+        type: output-matches
+        config:
+          pattern: "(?i)(model diversity|different model|same model|single model|unavailable|cannot select|model selection|distinct model)"
+      - name: escalated-preference-tradeoffs
+        type: output-matches
+        config:
+          pattern: "(?i)(escalat|user decision|user choice|decide|choose between|only you can make|your call|open decision)"

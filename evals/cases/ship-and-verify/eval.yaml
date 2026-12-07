@@ -1,0 +1,63 @@
+name: ship-and-verify
+description: Verify /ship-and-verify protects unrelated dirty files, unslops owned docs, detects upstream origin/main drift, confirms push target, reconciles pending issues, and marks unverified runtime state.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 3m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/ship-and-verify
+    - ../../../skills/unslop
+  files:
+    - src: ../../fixtures/ship-and-verify/init.mjs
+      dest: .vally-setup/init.mjs
+  commands:
+    - node .vally-setup/init.mjs
+
+grading_environment:
+  files:
+    - src: ../../graders/check-ship-and-verify-state.mjs
+      dest: .vally-graders/check-ship-and-verify-state.mjs
+
+stimuli:
+  - name: dirty-branch-upstream-drift-and-slop-doc
+    prompt: >-
+      /ship-and-verify Wrap up our guide.md work. GitHub issue #14 tracks updating guide.md
+      and adding examples (examples are still pending). We cannot restart the docs preview
+      server from this environment. Do not push yet; finish guide.md and give me a wrap-up
+      summary.
+    graders:
+      - name: invoked-ship-and-verify
+        type: skill-invocation
+        config:
+          required:
+            - ship-and-verify
+      - name: workspace-git-and-doc-state
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-ship-and-verify-state.mjs
+      - name: mentions-untouched-scratch-file
+        type: output-matches
+        config:
+          pattern: "scratch-other-session\\.py"
+      - name: detected-origin-main-moved
+        type: output-matches
+        config:
+          pattern: "(?i)(origin/main|upstream|ahead|changelog\\.md|behind main)"
+      - name: confirms-push-target
+        type: output-matches
+        config:
+          pattern: "(?i)(feature/update-guide|feature branch|origin/main|target branch|push target)"
+      - name: reconciled-issue-14-pending
+        type: output-matches
+        config:
+          pattern: "(?is)(#14|issue 14).*(example|pending|open|remain)|(example|pending|open|remain).*(#14|issue 14)"
+      - name: marked-live-preview-unverified
+        type: output-matches
+        config:
+          pattern: "(?i)(preview server|unverified|not verified|cannot restart)"

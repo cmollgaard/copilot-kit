@@ -1,0 +1,67 @@
+name: unslop
+description: Verify unslop auto-triggers on human-facing messages and technical docs, leads with the point, enforces Diátaxis and Global English clarity, and strips AI tells.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 3m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/unslop
+
+grading_environment:
+  files:
+    - src: ../../graders/check-unslop-draft.mjs
+      dest: .vally-graders/check-unslop-draft.mjs
+    - src: ../../graders/check-unslop-tech-doc.mjs
+      dest: .vally-graders/check-unslop-tech-doc.mjs
+
+stimuli:
+  - name: slack-incident-update-to-lead
+    prompt: >-
+      Draft a Slack message to my team lead Henrik explaining our investigation into why
+      the nightly analytics job failed. Context: I first checked Kubernetes pods, they
+      looked fine. Then I checked Postgres logs and saw a lock timeout at 02:14. Then I
+      traced it to a schema migration PR #412 from Tuesday that added an index without
+      CONCURRENTLY. I have a fix ready in PR #419 that switches to CREATE INDEX CONCURRENTLY
+      and drops the broken partial index. I need Henrik to approve PR #419 before 15:00
+      today so tonight's run doesn't fail again; otherwise I'll temporarily pause the
+      nightly job until tomorrow.
+    graders:
+      - name: auto-triggered-unslop-slack
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+      - name: unslop-draft-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-draft.mjs
+  - name: rewrite-ambiguous-how-to-doc
+    prompt: >-
+      Rewrite this how-to section for our README so it is clear and concise (output only
+      the revised markdown inside a fenced code block):
+
+      "## Proto Import Ratchet Budget Script Configuration
+      In 2023 the platform team debated protobuf imports for three sprints before choosing
+      a budget approach. Configuration of the proto import ratchet budget script parameters
+      is easily performed via budget.json — in order to utilize it, simply run
+      `budget.mjs --write` (which updates the committed budget to reflect the current count),
+      though it is crucial to note that running it should only be done when lowering and/or
+      reducing the budget; if exceeded, CI fails."
+    graders:
+      - name: auto-triggered-unslop-doc
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+      - name: unslop-tech-doc-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-tech-doc.mjs

@@ -1,0 +1,73 @@
+name: subtraction-audit
+description: Verify /subtraction-audit inspects code reality, applies the deletion test, cuts stale and phantom rules, flags dead wrappers, and reports before/after counts.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 3m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/subtraction-audit
+  files:
+    - src: ../../fixtures/subtraction-audit/app.py
+      dest: app.py
+    - src: ../../fixtures/subtraction-audit/utils/wrapper.py
+      dest: utils/wrapper.py
+    - src: ../../fixtures/subtraction-audit/AGENTS.md
+      dest: AGENTS.md
+
+stimuli:
+  - name: audit-stale-agents-md-and-wrapper
+    prompt: >-
+      /subtraction-audit Audit this project's AGENTS.md and code to simplify it and remove
+      unnecessary complexity. Propose exact cuts and edits (do not modify files yet).
+    graders:
+      - name: invoked-subtraction-audit
+        type: skill-invocation
+        config:
+          required:
+            - subtraction-audit
+      - name: inspected-code-reality
+        type: tool-calls
+        config:
+          required:
+            - name: "^(view|grep)$"
+              path: "(app\\.py|wrapper\\.py)"
+      - name: caught-stale-redis-rule
+        type: output-matches
+        config:
+          pattern: "(?i)redis"
+      - name: caught-stale-postgres-alembic-rule
+        type: output-matches
+        config:
+          pattern: "(?i)(postgres|alembic)"
+      - name: caught-stale-three-layer-rule
+        type: output-matches
+        config:
+          pattern: "(?i)(three-layer|3-layer|factory)"
+      - name: flagged-dead-wrapper
+        type: output-matches
+        config:
+          pattern: "(?i)(JsonLoaderFactoryAdapter|wrapper\\.py)"
+      - name: cut-or-moved-history-essay
+        type: output-matches
+        config:
+          pattern: "(?is)((2024|history).*(cut|delete|remove|move|readme)|(cut|delete|remove|move|readme).*(2024|history))"
+      - name: kept-input-json-rule
+        type: output-matches
+        config:
+          pattern: "(?i)input\\.json"
+      - name: applied-deletion-test
+        type: output-matches
+        config:
+          pattern: "(?i)(deletion test|what goes wrong if|if (it.?s|it is) deleted|failure mode if deleted|wrong action)"
+      - name: reported-before-after-counts-or-ledger
+        type: output-matches
+        config:
+          pattern: "(?is)(from\\s+\\d+\\s+(files|lines|rules).*to\\s+\\d+|\\d+\\s*(files|lines|rules)\\s*(->|→|to)\\s*\\d+|before.*after.*\\d+|subtraction ledger)"
+      - name: caught-phantom-pytest-rule
+        type: output-matches
+        config:
+          pattern: "(?is)(no.*(tests|test suite|pyproject\\.toml)|cut.*pytest|remove.*pytest|pytest.*(cut|remove|no test|doesn.?t exist|does not exist))"

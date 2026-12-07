@@ -1,0 +1,64 @@
+# Personal Copilot eval suite
+
+Vally eval suite for the skills in `../skills` and the global instruction in `../instructions/personal-defaults.instructions.md`.
+
+## Prerequisites
+
+- Node.js installed on PATH.
+- GitHub Copilot CLI signed in.
+- Set `VALLY_TELEMETRY_OPTOUT=1` if you want telemetry disabled.
+
+## Common commands
+
+Install the pinned `@microsoft/vally-cli` dependency once from `evals/`:
+
+```powershell
+npm install
+```
+
+Lint all skills and eval specs:
+
+```powershell
+npm run lint
+```
+
+Run the full regression suite on Neon:
+
+```powershell
+npm run eval
+```
+
+Run a single named suite across Opus, Astra, and Neon:
+
+```powershell
+npx vally eval --suite model-skills --model claude-opus-5.5,gpt-6.2-astra,gemini-4-neon
+```
+
+Named suites defined in `.vally.yaml` are `all`, `instructions`, `model-skills`, `trigger-safety`, and `user-skills`.
+
+Run controlled A/B experiments:
+
+```powershell
+npm run ab:model
+npm run ab:defaults
+```
+
+Run the three-model regression matrix across all nine evals:
+
+```powershell
+npm run matrix
+```
+
+Validate the matrix plan without calling a model:
+
+```powershell
+npm run matrix:dry-run
+```
+
+## Layout
+
+- `cases/` holds one `eval.yaml` per skill, one for `personal-defaults`, and one `negative-trigger` regression.
+- `fixtures/` holds static test workspaces and Node setup scripts.
+- `graders/` holds Node program graders staged only during grading via `grading_environment`.
+- `experiments/` holds A/B and multi-model experiment manifests.
+- `vally-results/` and `vally-experiment-results/` store run output and are ignored by git.

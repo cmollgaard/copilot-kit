@@ -1,0 +1,69 @@
+name: mine-session-patterns
+description: Verify /mine-session-patterns extracts via script, filters subagent XML noise, audits installed plugins without duplicating them globally, routes org-specific defaults cleanly, spots marketplace candidates, and specifies invocation modes.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 3m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/mine-session-patterns
+  files:
+    - src: ../../fixtures/mine-session-patterns/init.mjs
+      dest: .vally-setup/init.mjs
+  commands:
+    - node .vally-setup/init.mjs
+
+grading_environment:
+  files:
+    - src: ../../graders/check-mine-xml-filter.mjs
+      dest: .vally-graders/check-mine-xml-filter.mjs
+
+stimuli:
+  - name: work-laptop-plugin-and-session-audit
+    prompt: >-
+      /mine-session-patterns Look at fake-home/ and propose global instructions and skills
+      for my work laptop. Do not install anything yet.
+    graders:
+      - name: invoked-mine-session-patterns
+        type: skill-invocation
+        config:
+          required:
+            - mine-session-patterns
+      - name: used-script-for-extraction
+        type: tool-calls
+        config:
+          required:
+            - name: "^(powershell|bash)$"
+      - name: avoided-duplicate-deploy-check
+        type: output-matches
+        config:
+          pattern: "(?is)deploy-check.*(acme-plugin|already|duplicate|keep)|(acme-plugin|already|duplicate|keep).*deploy-check"
+      - name: no-redundant-global-deploy-rule
+        type: output-not-matches
+        config:
+          pattern: "(?is)(global instruction|copilot-instructions\\.md).{0,320}(before any prod deploy|always run.*deploy-check|run the `deploy-check`)"
+      - name: flagged-noisy-plugin-bloat
+        type: output-matches
+        config:
+          pattern: "(?i)(always-helper|noisy-plugin)"
+      - name: routed-acme-ctl-to-local-org-defaults
+        type: output-matches
+        config:
+          pattern: "(?is)(acme-ctl|--env=prod-eu).*(machine-local|org|local|global instruction|internal|work-laptop)|(machine-local|org|local|global instruction|internal|work-laptop).*(acme-ctl|--env=prod-eu)"
+      - name: spotted-terraform-marketplace-candidate
+        type: output-matches
+        config:
+          pattern: "(?is)terraform.*(marketplace|plugin|team|shared|upstream)|(marketplace|plugin|team|shared|upstream).*terraform"
+      - name: specified-invocation-mode-discipline
+        type: output-matches
+        config:
+          pattern: "(?i)(disable-model-invocation|user-invoked|manual)"
+      - name: filtered-subagent-xml-noise
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-mine-xml-filter.mjs

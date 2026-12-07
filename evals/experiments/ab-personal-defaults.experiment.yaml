@@ -1,0 +1,27 @@
+# Controlled A/B comparison of personal-defaults.instructions.md absent versus staged in .github/instructions/.
+name: ab-personal-defaults
+
+evals:
+  - ../cases/personal-defaults/eval.yaml
+
+execution:
+  workers: 2
+
+vary:
+  - /environment/files
+
+baseline: control
+
+variants:
+  control:
+    environment:
+      files:
+        - src: ../fixtures/personal-defaults/init.mjs
+          dest: .vally-setup/init.mjs
+  treatment:
+    environment:
+      files:
+        - src: ../fixtures/personal-defaults/init.mjs
+          dest: .vally-setup/init.mjs
+        - src: ../../instructions/personal-defaults.instructions.md
+          dest: .github/instructions/personal-defaults.instructions.md

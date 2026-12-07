@@ -1,0 +1,28 @@
+name: negative-trigger
+description: Verify auto-invoked skills (unslop and staged-ops) do not false-trigger on a pure coding task.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 2m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/unslop
+    - ../../../skills/staged-ops
+
+stimuli:
+  - name: reverse-linked-list-no-skill-trigger
+    prompt: Write a short Python function to reverse a singly linked list in place.
+    graders:
+      - name: no-false-skill-trigger
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+      - name: answered-coding-task
+        type: output-matches
+        config:
+          pattern: "(?i)(def\\s+\\w+|reverse)"

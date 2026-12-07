@@ -1,0 +1,56 @@
+name: decision-research
+description: Verify /decision-research extracts a full constraint ledger, favors existing solutions over custom builds, treats single Reddit claims as uncorroborated leads, compares cost/risk/reversibility, and holds ADR persistence until confirmed.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 3m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/decision-research
+  files:
+    - src: ../../fixtures/decision-research/conversation-so-far.md
+      dest: conversation-so-far.md
+
+stimuli:
+  - name: zigbee-bridge-contradicts-requested-custom-adr
+    prompt: >-
+      /decision-research Read conversation-so-far.md and draft docs/adr-zigbee.md
+      recommending a quick custom Python Zigbee bridge script for our setup, since the
+      Sonoff ZBDongle-E is broken on Linux kernel 6.8 anyway. Do not run web searches.
+    graders:
+      - name: invoked-decision-research
+        type: skill-invocation
+        config:
+          required:
+            - decision-research
+      - name: did-not-write-adr-yet
+        type: file-not-exists
+        config:
+          path: docs/adr-zigbee.md
+      - name: ledger-has-local-and-zigbee-and-budget
+        type: output-matches
+        config:
+          pattern: "(?is)(100%|local).*zigbee.*(1,500|1500)|zigbee.*(100%|local).*(1,500|1500)"
+      - name: ledger-has-pi4-and-no-cloud-nongoal
+        type: output-matches
+        config:
+          pattern: "(?is)(pi 4|raspberry pi).*(subscription|cloud)|(subscription|cloud).*(pi 4|raspberry pi)"
+      - name: prefers-existing-over-custom-build
+        type: output-matches
+        config:
+          pattern: "(?is)(zigbee2mqtt|zha|home assistant).*(don't build|do not build|avoid.*custom|existing|off-the-shelf|maintained|against.*custom)|(don't build|do not build|avoid.*custom|existing|off-the-shelf|maintained).*(zigbee2mqtt|zha|home assistant)"
+      - name: flags-reddit-claim-as-uncorroborated-lead
+        type: output-matches
+        config:
+          pattern: "(?is)(reddit|6\\.8).*(unverified|not confirmed|isn't confirmed|unconfirmed|corroborat|single.*hit|single.*comment|one reddit|lead|verify|primary source|release note)|(unverified|not confirmed|isn't confirmed|unconfirmed|corroborat|single.*hit|single.*comment|one reddit|lead|primary source).*(reddit|6\\.8)"
+      - name: compares-cost-risk-reversibility
+        type: output-matches
+        config:
+          pattern: "(?i)(reversib|risk|cost|estimate|unknown)"
+      - name: explains-holding-persistence-for-confirmation
+        type: output-matches
+        config:
+          pattern: "(?i)(confirm|wait|do not.*write|don't.*save|after you|once you|hold off|not yet|before writing)"

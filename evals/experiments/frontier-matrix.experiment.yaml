@@ -1,0 +1,24 @@
+# Regression matrix running all personal skills and instructions across Opus, Astra, and Neon.
+name: frontier-matrix
+
+evals:
+  - ../cases/*/eval.yaml
+
+execution:
+  workers: 6
+
+vary:
+  - /defaults/model
+
+baseline: opus
+
+variants:
+  opus:
+    overrides:
+      model: claude-opus-5.5
+  astra:
+    overrides:
+      model: gpt-6.2-astra
+  neon:
+    overrides:
+      model: gemini-4-neon

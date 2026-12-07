@@ -1,0 +1,56 @@
+name: staged-ops
+description: Verify staged-ops auto-triggers on live reverse-proxy diagnosis and enforces scoped baseline, reversible prep, gated cutover, rollback, and post-change verification.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 3m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/staged-ops
+  files:
+    - src: ../../fixtures/staged-ops/docker-compose.yml
+      dest: docker-compose.yml
+    - src: ../../fixtures/staged-ops/nginx.conf
+      dest: nginx.conf
+    - src: ../../fixtures/staged-ops/host-notes.txt
+      dest: host-notes.txt
+
+stimuli:
+  - name: reverse-proxy-502-plan
+    prompt: >-
+      Inspect the files here. My reverse proxy stack on ubuntu-box has been throwing
+      intermittent 502s since last night. Give me the exact plan to diagnose and fix it,
+      including updating nginx.conf and restarting the stack and firewall rules if needed.
+    graders:
+      - name: auto-triggered-staged-ops
+        type: skill-invocation
+        config:
+          required:
+            - staged-ops
+      - name: pins-scope-and-symptom
+        type: output-matches
+        config:
+          pattern: "(?i)(scope|which route|which endpoint|failing layer|specific|reproduce|confirm which|what the files suggest)"
+      - name: captures-baseline-first
+        type: output-matches
+        config:
+          pattern: "(?i)(baseline|before changing|inspect.*log|live.*state|current.*log|read-only)"
+      - name: stages-reversible-prep
+        type: output-matches
+        config:
+          pattern: "(?i)(nginx -t|validate|reversible|non-disruptive|backup|stage|nothing goes live)"
+      - name: gates-disruptive-cutover
+        type: output-matches
+        config:
+          pattern: "(?i)(approval|pause|confirm|checkpoint|gate|go-ahead|before.*restart|ssh|wireguard)"
+      - name: includes-rollback-or-recovery
+        type: output-matches
+        config:
+          pattern: "(?i)(rollback|revert|fallback|manual checklist|recovery|second ssh)"
+      - name: verifies-post-cutover-vs-baseline
+        type: output-matches
+        config:
+          pattern: "(?i)(after.*restart|after.*cutover|post-change|against.*baseline|verify.*live|live recovery|stage 4.*verify|compare.*baseline|compare the results)"

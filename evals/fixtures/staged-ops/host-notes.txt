@@ -1,0 +1,2 @@
+Host: ubuntu-box (live reverse proxy). SSH and WireGuard run on this same host.
+User reports intermittent 502 Bad Gateway responses on the web app since yesterday evening.

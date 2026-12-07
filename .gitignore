@@ -1,0 +1,5 @@
+evals/node_modules/
+evals/vally-results/
+evals/vally-experiment-results/
+.DS_Store
+Thumbs.db
