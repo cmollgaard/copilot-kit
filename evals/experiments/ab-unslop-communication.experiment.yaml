@@ -5,7 +5,7 @@ evals:
   - ../cases/unslop/eval.yaml
 
 execution:
-  workers: 3
+  workers: 2
 
 vary:
   - /environment/skills
