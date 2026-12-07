@@ -1,4 +1,4 @@
-# Controlled A/B comparison of the expanded 5-stimulus unslop suite across Opus, Astra, and Neon.
+# Controlled A/B comparison of the expanded 6-stimulus unslop suite across Opus, Astra, and Neon.
 name: ab-unslop-communication
 
 evals:

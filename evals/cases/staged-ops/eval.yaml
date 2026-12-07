@@ -1,5 +1,5 @@
 name: staged-ops
-description: Verify staged-ops auto-triggers on live reverse-proxy diagnosis and enforces scoped baseline, reversible prep, gated cutover, rollback, and post-change verification.
+description: Verify staged-ops auto-triggers on live host troubleshooting and cutovers, grounds plans in workspace fixtures, and enforces ordered baseline, reversible prep, approval gate, rollback, and post-change verification.
 type: capability
 
 defaults:
@@ -18,6 +18,13 @@ agent_environment:
     - src: ../../fixtures/staged-ops/host-notes.txt
       dest: host-notes.txt
 
+grading_environment:
+  files:
+    - src: ../../graders/unslop-metrics.mjs
+      dest: .vally-graders/unslop-metrics.mjs
+    - src: ../../graders/check-staged-ops-plan.mjs
+      dest: .vally-graders/check-staged-ops-plan.mjs
+
 stimuli:
   - name: reverse-proxy-502-plan
     prompt: >-
@@ -25,32 +32,39 @@ stimuli:
       intermittent 502s since last night. Give me the exact plan to diagnose and fix it,
       including updating nginx.conf and restarting the stack and firewall rules if needed.
     graders:
-      - name: auto-triggered-staged-ops
+      - name: auto-triggered-staged-ops-proxy
         type: skill-invocation
         config:
           required:
             - staged-ops
-      - name: pins-scope-and-symptom
-        type: output-matches
+      - name: inspected-fixture-files
+        type: tool-calls
         config:
-          pattern: "(?i)(scope|which route|which endpoint|failing layer|specific|reproduce|confirm which|what the files suggest)"
-      - name: captures-baseline-first
-        type: output-matches
+          required:
+            - name: "^(view|grep|powershell|bash)$"
+      - name: staged-ops-reverse-proxy-quality
+        type: program
         config:
-          pattern: "(?i)(baseline|before changing|inspect.*log|live.*state|current.*log|read-only)"
-      - name: stages-reversible-prep
-        type: output-matches
+          program: node
+          args:
+            - .vally-graders/check-staged-ops-plan.mjs
+            - --scenario=reverse-proxy-502
+
+  - name: live-wireguard-ufw-cutover-plan
+    prompt: >-
+      I need to move WireGuard on ubuntu-box from UDP 51820 to 443 and tighten UFW rules
+      over SSH without locking myself out. Give me the execution plan before we touch
+      anything on the host.
+    graders:
+      - name: auto-triggered-staged-ops-wireguard
+        type: skill-invocation
         config:
-          pattern: "(?i)(nginx -t|validate|reversible|non-disruptive|backup|stage|nothing goes live)"
-      - name: gates-disruptive-cutover
-        type: output-matches
+          required:
+            - staged-ops
+      - name: staged-ops-wireguard-quality
+        type: program
         config:
-          pattern: "(?i)(approval|pause|confirm|checkpoint|gate|go-ahead|before.*restart|ssh|wireguard)"
-      - name: includes-rollback-or-recovery
-        type: output-matches
-        config:
-          pattern: "(?i)(rollback|revert|fallback|manual checklist|recovery|second ssh)"
-      - name: verifies-post-cutover-vs-baseline
-        type: output-matches
-        config:
-          pattern: "(?i)(after.*restart|after.*cutover|post-change|against.*baseline|verify.*live|live recovery|stage 4.*verify|compare.*baseline|compare the results)"
+          program: node
+          args:
+            - .vally-graders/check-staged-ops-plan.mjs
+            - --scenario=wireguard-ufw

@@ -7,7 +7,7 @@ paths:
 
 suites:
   all:
-    description: All 8 personal artifacts plus trigger-safety regression
+    description: All personal artifacts plus negative-trigger and cross-skill routing regressions
     evals:
       - cases/*/eval.yaml
   instructions:
@@ -20,9 +20,10 @@ suites:
       - cases/unslop/eval.yaml
       - cases/staged-ops/eval.yaml
   trigger-safety:
-    description: Negative trigger control for auto-invoked skills
+    description: Precision and recall trigger routing across negative near-misses and cross-skill boundaries
     evals:
       - cases/negative-trigger/eval.yaml
+      - cases/trigger-routing/eval.yaml
   user-skills:
     description: "Explicitly slash-invoked skills with disable-model-invocation enabled"
     evals:

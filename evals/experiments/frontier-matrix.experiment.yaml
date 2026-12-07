@@ -5,7 +5,7 @@ evals:
   - ../cases/*/eval.yaml
 
 execution:
-  workers: 6
+  workers: 2
 
 vary:
   - /defaults/model

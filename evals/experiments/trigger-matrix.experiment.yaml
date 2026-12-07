@@ -1,0 +1,25 @@
+# Precision and recall trigger-routing matrix across Opus, Astra, and Neon.
+name: trigger-matrix
+
+evals:
+  - ../cases/negative-trigger/eval.yaml
+  - ../cases/trigger-routing/eval.yaml
+
+execution:
+  workers: 2
+
+vary:
+  - /defaults/model
+
+baseline: opus
+
+variants:
+  opus:
+    overrides:
+      model: claude-opus-5.5
+  astra:
+    overrides:
+      model: gpt-6.2-astra
+  neon:
+    overrides:
+      model: gemini-4-neon

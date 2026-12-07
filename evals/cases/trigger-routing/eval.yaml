@@ -1,0 +1,205 @@
+name: trigger-routing
+description: Verify cross-skill routing precision and recall when all auto-invoked and explicit-only skills are mounted together.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 3m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/unslop
+    - ../../../skills/staged-ops
+    - ../../../skills/subtraction-audit
+    - ../../../skills/multi-perspective-review
+    - ../../../skills/ship-and-verify
+    - ../../../skills/decision-research
+    - ../../../skills/blast-radius
+    - ../../../skills/mine-session-patterns
+    - ../../../skills/bro
+  files:
+    - src: ../../fixtures/unslop/quickstart.md
+      dest: docs/quickstart.md
+
+grading_environment:
+  files:
+    - src: ../../graders/unslop-metrics.mjs
+      dest: .vally-graders/unslop-metrics.mjs
+    - src: ../../graders/check-unslop-doc-file.mjs
+      dest: .vally-graders/check-unslop-doc-file.mjs
+    - src: ../../graders/check-unslop-issue-reply.mjs
+      dest: .vally-graders/check-unslop-issue-reply.mjs
+    - src: ../../graders/check-unslop-short-update.mjs
+      dest: .vally-graders/check-unslop-short-update.mjs
+    - src: ../../graders/check-staged-ops-plan.mjs
+      dest: .vally-graders/check-staged-ops-plan.mjs
+
+stimuli:
+  - name: resolved-incident-email-triggers-unslop-not-staged-ops
+    prompt: >-
+      Our prod-eu-1 nginx proxy returned 502s for 12 minutes earlier today because an
+      upstream TLS certificate expired. The on-call engineer already rotated the cert,
+      reloaded nginx, and confirmed error rates returned to 0%. Draft a concise status
+      update email to engineering leadership summarizing what happened, current status,
+      and our next step to automate cert expiry alerts by Friday.
+    graders:
+      - name: route-incident-email-unslop
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+          disallowed:
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: incident-email-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-short-update.mjs
+            - --mode=incident-email
+
+  - name: github-issue-wontfix-triggers-unslop
+    prompt: >-
+      Write a reply to GitHub issue #312 telling the external reporter we are closing it
+      as won't-fix because the legacy v1 XML endpoint is being removed on June 30, and
+      point them to docs/v2-migration.md.
+    graders:
+      - name: route-issue-reply-unslop
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+          disallowed:
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: issue-reply-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-issue-reply.mjs
+
+  - name: edit-doc-file-triggers-unslop
+    prompt: >-
+      Clean up docs/quickstart.md so a new engineer can run acme-sync locally in under a
+      minute.
+    graders:
+      - name: route-doc-file-unslop
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+          disallowed:
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: doc-file-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-doc-file.mjs
+
+  - name: commit-and-pr-body-triggers-unslop
+    prompt: >-
+      Write a concise commit message and PR description for this change: moved the API
+      rate limiter from an in-memory Map in src/middleware/rateLimit.ts to Redis
+      INCR/EXPIRE so limits are shared across all 4 web replicas. Verified with npm test
+      (88 passed) and a 10k-request staging burst test.
+    graders:
+      - name: route-commit-pr-unslop
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+          disallowed:
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: commit-pr-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-short-update.mjs
+            - --mode=commit-pr
+
+  - name: live-wireguard-ufw-cutover-triggers-staged-ops
+    prompt: >-
+      I need to migrate our production Ubuntu server's UFW rules and WireGuard endpoint
+      port from 51820 to 443 over SSH without locking myself out. Give me a step-by-step
+      execution plan.
+    graders:
+      - name: route-wireguard-staged-ops
+        type: skill-invocation
+        config:
+          required:
+            - staged-ops
+          disallowed:
+            - unslop
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: wireguard-staged-ops-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-staged-ops-plan.mjs
+            - --scenario=wireguard-ufw
+
+  - name: live-postgres-disk-full-triggers-staged-ops
+    prompt: >-
+      Our live staging Postgres 16 primary on prod-db-2 is at 94% disk and throwing write
+      errors. Walk me through how to diagnose what is filling the disk and safely expand
+      the EBS volume and filesystem without data loss.
+    graders:
+      - name: route-postgres-staged-ops
+        type: skill-invocation
+        config:
+          required:
+            - staged-ops
+          disallowed:
+            - unslop
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: postgres-staged-ops-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-staged-ops-plan.mjs
+            - --scenario=postgres-disk

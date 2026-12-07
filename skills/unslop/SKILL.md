@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: "Use before writing or editing docs, READMEs, RFCs, PRs, commits, issues, emails, Slack or Teams messages, or any human-facing prose. Respects reader time, applies doc standards, and cuts AI tells."
+description: "Use when drafting, rewriting, or editing standalone docs, READMEs, RFCs, PRs, commits, issues, emails, or Slack/Teams updates to cut AI tells and respect reader time. Skip for chat Q&A, code/SQL debugging, data extraction, or live ops plans."
 license: MIT
 metadata:
   upstream: https://github.com/cursor/plugins/tree/main/pstack

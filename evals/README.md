@@ -36,15 +36,16 @@ npx vally eval --suite model-skills --model claude-opus-5.5,gpt-6.2-astra,gemini
 
 Named suites defined in `.vally.yaml` are `all`, `instructions`, `model-skills`, `trigger-safety`, and `user-skills`.
 
-Run controlled A/B experiments:
+Run controlled A/B and trigger-routing experiments:
 
 ```powershell
 npm run ab:model
 npm run ab:unslop
 npm run ab:defaults
+npm run triggers:matrix
 ```
 
-Run the three-model regression matrix across all nine evals:
+Run the three-model regression matrix across all ten evals:
 
 ```powershell
 npm run matrix
@@ -58,7 +59,7 @@ npm run matrix:dry-run
 
 ## Layout
 
-- `cases/` holds one `eval.yaml` per skill, one for `personal-defaults`, and one `negative-trigger` regression.
+- `cases/` holds one `eval.yaml` per skill, one for `personal-defaults`, `negative-trigger` for adversarial non-triggers, and `trigger-routing` for cross-skill routing precision and recall.
 - `fixtures/` holds static test workspaces and Node setup scripts.
 - `graders/` holds Node program graders staged only during grading via `grading_environment`.
 - `experiments/` holds A/B and multi-model experiment manifests.

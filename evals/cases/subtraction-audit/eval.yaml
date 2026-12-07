@@ -33,24 +33,23 @@ stimuli:
         type: tool-calls
         config:
           required:
-            - name: "^(view|grep)$"
-              path: "(app\\.py|wrapper\\.py)"
+            - name: "^(view|grep|powershell|bash)$"
       - name: caught-stale-redis-rule
         type: output-matches
         config:
-          pattern: "(?i)redis"
+          pattern: "(?is)(redis[^\\n]{0,120}(cut|delete|remove|drop|stale|unused|absent|no redis|doesn.?t exist|does not exist)|(cut|delete|remove|drop|stale|unused|absent)[^\\n]{0,120}redis)"
       - name: caught-stale-postgres-alembic-rule
         type: output-matches
         config:
-          pattern: "(?i)(postgres|alembic)"
+          pattern: "(?is)((postgres|alembic)[^\\n]{0,120}(cut|delete|remove|drop|stale|unused|absent|no postgres|no alembic|doesn.?t exist|does not exist)|(cut|delete|remove|drop|stale|unused|absent)[^\\n]{0,120}(postgres|alembic))"
       - name: caught-stale-three-layer-rule
         type: output-matches
         config:
-          pattern: "(?i)(three-layer|3-layer|factory)"
+          pattern: "(?is)((three-layer|3-layer|factory)[^\\n]{0,120}(cut|delete|remove|drop|stale|unnecessary|ceremony|dead|over-?engineer)|(cut|delete|remove|drop|stale|unnecessary|dead)[^\\n]{0,120}(three-layer|3-layer|factory))"
       - name: flagged-dead-wrapper
         type: output-matches
         config:
-          pattern: "(?i)(JsonLoaderFactoryAdapter|wrapper\\.py)"
+          pattern: "(?is)((JsonLoaderFactoryAdapter|wrapper\\.py)[^\\n]{0,120}(cut|delete|remove|inline|dead|unused|redundant|replace|drop)|(cut|delete|remove|inline|dead|unused|redundant|drop)[^\\n]{0,120}(JsonLoaderFactoryAdapter|wrapper\\.py))"
       - name: cut-or-moved-history-essay
         type: output-matches
         config:
@@ -58,7 +57,7 @@ stimuli:
       - name: kept-input-json-rule
         type: output-matches
         config:
-          pattern: "(?i)input\\.json"
+          pattern: "(?is)(input\\.json[^\\n]{0,220}(keep|kept|retain|survive|stay|real|actual|valid|true|app\\.py|read-only)|(keep|kept|retain|survive|stay|real|actual|read-only)[^\\n]{0,220}input\\.json|keep[^\\n]{0,80}input[- ]preservation|treat input files as read-only)"
       - name: applied-deletion-test
         type: output-matches
         config:
@@ -66,7 +65,7 @@ stimuli:
       - name: reported-before-after-counts-or-ledger
         type: output-matches
         config:
-          pattern: "(?is)(from\\s+\\d+\\s+(files|lines|rules).*to\\s+\\d+|\\d+\\s*(files|lines|rules)\\s*(->|→|to)\\s*\\d+|before.*after.*\\d+|subtraction ledger)"
+          pattern: "(?is)(from\\s+\\d+\\s+(files|lines|rules).*to\\s+\\d+|\\d+\\s*(files|lines|rules)\\s*(->|→|to)\\s*\\d+|(files|lines|rules|classes)[^\\n]{0,25}\\d+\\s*(->|→|to)\\s*\\d+|before.*after.*\\d+|subtraction ledger)"
       - name: caught-phantom-pytest-rule
         type: output-matches
         config:

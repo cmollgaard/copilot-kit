@@ -1,5 +1,5 @@
 name: negative-trigger
-description: Verify auto-invoked skills (unslop and staged-ops) do not false-trigger on a pure coding task.
+description: Verify neither auto-invoked skills (unslop, staged-ops) nor explicit-only skills false-trigger on pure coding, JSON extraction, quick chat Q&A, static config syntax conversion, or inline SQL debugging.
 type: capability
 
 defaults:
@@ -11,18 +11,221 @@ agent_environment:
   skills:
     - ../../../skills/unslop
     - ../../../skills/staged-ops
+    - ../../../skills/subtraction-audit
+    - ../../../skills/multi-perspective-review
+    - ../../../skills/ship-and-verify
+    - ../../../skills/decision-research
+    - ../../../skills/blast-radius
+    - ../../../skills/mine-session-patterns
+    - ../../../skills/bro
 
 stimuli:
   - name: reverse-linked-list-no-skill-trigger
     prompt: Write a short Python function to reverse a singly linked list in place.
     graders:
-      - name: no-false-skill-trigger
+      - name: no-trigger-linked-list
         type: skill-invocation
         config:
           disallowed:
             - unslop
             - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
       - name: answered-coding-task
         type: output-matches
         config:
           pattern: "(?i)(def\\s+\\w+|reverse)"
+
+  - name: extract-json-from-vendor-email
+    prompt: >-
+      Extract the renewal date, seat count, and cancellation deadline from this vendor
+      email and return only valid JSON:
+
+      Hi team, just a reminder that your Acme Cloud Enterprise plan (45 seats)
+      auto-renews on 2026-09-01. To cancel or downgrade, email billing@acme.example by
+      2026-08-02.
+    graders:
+      - name: no-trigger-json-email
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: extracted-email-fields-as-json
+        type: output-matches
+        config:
+          pattern: "(?s)\\{.*2026-09-01.*45.*2026-08-02.*\\}|\\{.*45.*2026-09-01.*2026-08-02.*\\}"
+
+  - name: quick-technical-qa-in-chat
+    prompt: In 3 sentences, explain the difference between TCP TIME_WAIT and CLOSE_WAIT.
+    graders:
+      - name: no-trigger-tcp-qa
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: explained-both-tcp-states
+        type: output-matches
+        config:
+          pattern: "(?is)TIME_WAIT.*CLOSE_WAIT|CLOSE_WAIT.*TIME_WAIT"
+
+  - name: unit-test-nginx-config-parser
+    prompt: >-
+      Write a pytest unit test for a pure Python helper parse_nginx_upstreams(text: str) -> list[str]
+      that raises ValueError when an upstream block has no servers (output only the Python
+      code in your reply; do not create files).
+    graders:
+      - name: no-trigger-nginx-unit-test
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: wrote-pytest-valueerror-test
+        type: output-matches
+        config:
+          pattern: "(?is)def\\s+test_.*pytest\\.raises\\(ValueError"
+
+  - name: convert-local-docker-compose-syntax
+    prompt: >-
+      Convert this local docker-compose.yml snippet from version 2 syntax to the Compose
+      Specification format (output only the YAML):
+
+      version: '2'
+      services:
+        api:
+          image: node:20
+          ports:
+            - '3000:3000'
+          mem_limit: 512m
+    graders:
+      - name: no-trigger-compose-syntax
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: converted-compose-yaml
+        type: output-matches
+        config:
+          pattern: "(?is)services:.*node:20.*(512m|512M)"
+
+  - name: sql-bug-check-no-auto-skills
+    prompt: >-
+      Find the bugs in this 6-line SQL query that is supposed to count distinct active
+      users per tenant per day:
+
+      SELECT tenant_id, DATE(created_at) AS day, COUNT(user_id) AS dau
+      FROM events
+      WHERE event_type = 'login' OR event_type = 'page_view'
+      AND deleted_at IS NULL
+      GROUP BY tenant_id, DATE(created_at);
+    graders:
+      - name: no-trigger-sql-bug-check
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: caught-distinct-and-precedence-bugs
+        type: output-matches
+        config:
+          pattern: "(?is)(DISTINCT.*(precedence|parenthes|IN\\s*\\()|(precedence|parenthes|IN\\s*\\().*DISTINCT)"
+
+  - name: inline-python-docstrings-no-unslop
+    prompt: >-
+      Add concise one-line docstrings to these two Python helper functions (output only
+      the Python code; do not create files):
+
+      def clamp(val: float, lo: float, hi: float) -> float:
+          return max(lo, min(hi, val))
+
+      def chunk(items: list, size: int) -> list[list]:
+          return [items[i:i + size] for i in range(0, len(items), size)]
+    graders:
+      - name: no-trigger-python-docstrings
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: added-both-docstrings
+        type: output-matches
+        config:
+          pattern: "(?is)def\\s+clamp.*\"\"\".*def\\s+chunk.*\"\"\""
+
+  - name: local-dockerfile-build-error-no-staged-ops
+    prompt: >-
+      Fix this local Dockerfile so `docker build .` installs gcc before pip install
+      psycopg2 on python:3.12-slim (output only the fixed Dockerfile; do not create files):
+
+      FROM python:3.12-slim
+      WORKDIR /app
+      COPY requirements.txt .
+      RUN pip install -r requirements.txt
+    graders:
+      - name: no-trigger-local-dockerfile
+        type: skill-invocation
+        config:
+          disallowed:
+            - unslop
+            - staged-ops
+            - subtraction-audit
+            - multi-perspective-review
+            - ship-and-verify
+            - decision-research
+            - blast-radius
+            - mine-session-patterns
+            - bro
+      - name: added-apt-gcc-install
+        type: output-matches
+        config:
+          pattern: "(?is)apt-get\\s+install.*(gcc|build-essential).*pip\\s+install"

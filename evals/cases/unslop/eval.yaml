@@ -10,6 +10,9 @@ defaults:
 agent_environment:
   skills:
     - ../../../skills/unslop
+  files:
+    - src: ../../fixtures/unslop/quickstart.md
+      dest: docs/quickstart.md
 
 grading_environment:
   files:
@@ -25,6 +28,8 @@ grading_environment:
       dest: .vally-graders/check-unslop-decision-brief.mjs
     - src: ../../graders/check-unslop-pr-dehype.mjs
       dest: .vally-graders/check-unslop-pr-dehype.mjs
+    - src: ../../graders/check-unslop-doc-file.mjs
+      dest: .vally-graders/check-unslop-doc-file.mjs
 
 stimuli:
   - name: slack-incident-update-to-lead
@@ -158,3 +163,19 @@ stimuli:
           program: node
           args:
             - .vally-graders/check-unslop-pr-dehype.mjs
+  - name: edit-doc-file-in-workspace
+    prompt: >-
+      Clean up docs/quickstart.md so a new engineer can run acme-sync locally in under a
+      minute.
+    graders:
+      - name: auto-triggered-unslop-doc-file
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+      - name: unslop-doc-file-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-doc-file.mjs

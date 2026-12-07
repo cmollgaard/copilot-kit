@@ -6,10 +6,12 @@
     "lint": "vally lint ../skills -e cases/",
     "eval": "vally eval --suite all --model gemini-4-neon",
     "eval:model-skills": "vally eval --suite model-skills --model gemini-4-neon",
+    "eval:triggers": "vally eval --suite trigger-safety --model gemini-4-neon --workers 2",
     "eval:user-skills": "vally eval --suite user-skills --model gemini-4-neon",
     "ab:model": "vally experiment run experiments/ab-model-skills.experiment.yaml",
     "ab:unslop": "vally experiment run experiments/ab-unslop-communication.experiment.yaml",
     "ab:defaults": "vally experiment run experiments/ab-personal-defaults.experiment.yaml",
+    "triggers:matrix": "vally experiment run experiments/trigger-matrix.experiment.yaml",
     "matrix": "vally experiment run experiments/frontier-matrix.experiment.yaml",
     "matrix:dry-run": "vally experiment run experiments/frontier-matrix.experiment.yaml --dry-run"
   },
