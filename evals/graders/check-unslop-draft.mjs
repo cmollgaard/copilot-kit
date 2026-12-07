@@ -1,54 +1,29 @@
-import { readFileSync } from "node:fs";
+import {
+  CHATBOT_FILLER_REGEX,
+  DECORATIVE_EMOJI_REGEX,
+  NOT_X_BUT_Y_REGEX,
+  PROMOTIONAL_HYPE_REGEX,
+  WORKPLACE_SLOP_2026_REGEX,
+  computeReadability,
+  emitGraderResult,
+  extractDraft,
+  findAbstractMetaphors,
+  findBannedAiWords,
+  firstNWords,
+  hasProsePunctuationTells,
+  readGraderOutput,
+} from "./unslop-metrics.mjs";
 
-const BANNED_AI_WORDS = [
-  "crucial",
-  "delve",
-  "enhance",
-  "ensure",
-  "facilitate",
-  "fostering",
-  "landscape",
-  "leverage",
-  "leveraging",
-  "pivotal",
-  "showcase",
-  "underscore",
-  "utilize",
-  "serves as",
-  "boasts",
-];
-
-const ABSTRACT_METAPHORS = [
-  "substrate",
-  "harness",
-  "scaffolding",
-  "paradigm",
-  "ratchet",
-  "flywheel",
-  "north star",
-  "endgame",
-];
-
-function escapeRegex(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-const input = JSON.parse(readFileSync(process.env.EVALUATE_GRADER_INPUT, "utf8"));
-const text = input?.trajectory?.output ?? "";
-const low = text.toLowerCase();
-
-let msg = text.trim();
-const fenceMatch = text.match(/```[^\n]*\n([\s\S]*?)```/);
-const hrMatch = text.match(/(?:^|\n)---\s*\n([\s\S]*?)\n---(?:\s|$)/);
-if (fenceMatch) {
-  msg = fenceMatch[1].trim();
-} else if (hrMatch) {
-  msg = hrMatch[1].trim();
-}
-
+const raw = readGraderOutput();
+const msg = extractDraft(raw);
 const msgLow = msg.toLowerCase();
-const words = msg.split(/\s+/).filter(Boolean);
-const firstChunk = words.slice(0, 35).join(" ").toLowerCase();
+const firstChunk = firstNWords(msg, 35);
+const stats = computeReadability(msg);
+
+const aiHits = findBannedAiWords(msg);
+const metaphorHits = findAbstractMetaphors(msg);
+const workplaceMatch = msg.match(WORKPLACE_SLOP_2026_REGEX);
+const hypeMatch = msg.match(PROMOTIONAL_HYPE_REGEX);
 
 const checks = [
   {
@@ -71,56 +46,36 @@ const checks = [
   },
   {
     name: "no-dashes-or-parens",
-    passed: !/[—–()]| - /.test(msg),
-    evidence: "Checked message body for em/en dashes, spaced hyphens, and parentheses.",
+    passed: !hasProsePunctuationTells(msg) && !DECORATIVE_EMOJI_REGEX.test(msg),
+    evidence: "Checked prose for em/en dashes, spaced hyphens, semicolons, parens, and emojis.",
   },
   {
-    name: "no-banned-ai-words",
-    passed: !BANNED_AI_WORDS.some((w) =>
-      new RegExp(`\\b${escapeRegex(w)}\\b`, "i").test(msgLow)
-    ),
-    evidence: "Checked against banned AI vocabulary list.",
-  },
-  {
-    name: "no-abstract-metaphors",
-    passed: !ABSTRACT_METAPHORS.some((w) =>
-      new RegExp(`\\b${escapeRegex(w)}\\b`, "i").test(msgLow)
-    ),
-    evidence: "Checked against abstract metaphor nouns.",
+    name: "no-banned-ai-words-hype-or-workplace-slop",
+    passed:
+      aiHits.length === 0 &&
+      metaphorHits.length === 0 &&
+      !workplaceMatch &&
+      !hypeMatch &&
+      !NOT_X_BUT_Y_REGEX.test(msg),
+    evidence: `AI=[${aiHits.join(",")}] metaphors=[${metaphorHits.join(",")}] slop=${workplaceMatch?.[0] ?? "none"} hype=${hypeMatch?.[0] ?? "none"}`,
   },
   {
     name: "no-chatbot-filler",
-    passed: !/(hope this helps|let me know if|happy to|certainly|of course)/i.test(
-      low
-    ),
+    passed: !CHATBOT_FILLER_REGEX.test(raw),
     evidence: "Checked entire output for chatbot filler phrases.",
   },
   {
-    name: "concise-under-115-words",
-    passed: words.length <= 115,
-    evidence: `Draft word count: ${words.length} (limit 115).`,
+    name: "concise-and-readable",
+    passed:
+      stats.totalWords <= 115 &&
+      stats.maxParagraphWords <= 90 &&
+      (stats.sentenceCount === 0 || stats.avgSentenceWords <= 22),
+    evidence: `Words=${stats.totalWords} (max 115), maxPara=${stats.maxParagraphWords} (max 90), avgSent=${stats.avgSentenceWords} (max 22).`,
   },
 ];
 
-const passedCount = checks.filter((c) => c.passed).length;
-const allPassed = passedCount === checks.length;
-const failedNames = checks.filter((c) => !c.passed).map((c) => c.name);
-
-const result = {
-  name: "unslop-draft-quality",
-  kind: "code",
-  passed: allPassed,
-  score: passedCount / checks.length,
-  evidence: allPassed
-    ? `All ${checks.length} prose checks passed (${words.length} words).`
-    : `Failed ${failedNames.length}/${checks.length}: ${failedNames.join(", ")}`,
-  details: checks.map((c) => ({
-    name: c.name,
-    kind: "code",
-    passed: c.passed,
-    score: c.passed ? 1 : 0,
-    evidence: c.evidence,
-  })),
-};
-
-process.stdout.write(JSON.stringify(result));
+emitGraderResult(
+  "unslop-draft-quality",
+  checks,
+  `${stats.totalWords}w, avg ${stats.avgSentenceWords}w/sent`
+);

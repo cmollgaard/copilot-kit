@@ -40,6 +40,7 @@ Run controlled A/B experiments:
 
 ```powershell
 npm run ab:model
+npm run ab:unslop
 npm run ab:defaults
 ```
 

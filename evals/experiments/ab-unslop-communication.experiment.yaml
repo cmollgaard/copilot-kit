@@ -1,0 +1,49 @@
+# Controlled A/B comparison of the expanded 5-stimulus unslop suite across Opus, Astra, and Neon.
+name: ab-unslop-communication
+
+evals:
+  - ../cases/unslop/eval.yaml
+
+execution:
+  workers: 3
+
+vary:
+  - /environment/skills
+  - /defaults/model
+
+baseline: neon-control
+
+variants:
+  opus-control:
+    overrides:
+      model: claude-opus-5.5
+    environment:
+      skills: []
+  opus-treatment:
+    overrides:
+      model: claude-opus-5.5
+    environment:
+      skills:
+        - ../../skills/unslop
+  astra-control:
+    overrides:
+      model: gpt-6.2-astra
+    environment:
+      skills: []
+  astra-treatment:
+    overrides:
+      model: gpt-6.2-astra
+    environment:
+      skills:
+        - ../../skills/unslop
+  neon-control:
+    overrides:
+      model: gemini-4-neon
+    environment:
+      skills: []
+  neon-treatment:
+    overrides:
+      model: gemini-4-neon
+    environment:
+      skills:
+        - ../../skills/unslop

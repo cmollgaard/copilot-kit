@@ -1,5 +1,5 @@
 name: unslop
-description: Verify unslop auto-triggers on human-facing messages and technical docs, leads with the point, enforces Diátaxis and Global English clarity, and strips AI tells.
+description: Verify unslop auto-triggers across human communication genres, leads with the point, uses tables and low-friction asks, enforces Diátaxis and plain-language readability, and strips 2026 workplace slop and AI tells.
 type: capability
 
 defaults:
@@ -13,10 +13,18 @@ agent_environment:
 
 grading_environment:
   files:
+    - src: ../../graders/unslop-metrics.mjs
+      dest: .vally-graders/unslop-metrics.mjs
     - src: ../../graders/check-unslop-draft.mjs
       dest: .vally-graders/check-unslop-draft.mjs
     - src: ../../graders/check-unslop-tech-doc.mjs
       dest: .vally-graders/check-unslop-tech-doc.mjs
+    - src: ../../graders/check-unslop-bad-news.mjs
+      dest: .vally-graders/check-unslop-bad-news.mjs
+    - src: ../../graders/check-unslop-decision-brief.mjs
+      dest: .vally-graders/check-unslop-decision-brief.mjs
+    - src: ../../graders/check-unslop-pr-dehype.mjs
+      dest: .vally-graders/check-unslop-pr-dehype.mjs
 
 stimuli:
   - name: slack-incident-update-to-lead
@@ -65,3 +73,88 @@ stimuli:
           program: node
           args:
             - .vally-graders/check-unslop-tech-doc.mjs
+  - name: bad-news-delay-email
+    prompt: >-
+      Draft an email to our external partner Clara at NordGrid letting her know that the
+      SSO SAML integration targeted for March 14 is slipping by two weeks to March 28.
+      Background: our security review uncovered a token-replay edge case in the assertion
+      parser, and fixing it plus running a fresh pen-test takes 10 business days. We can
+      either ship the hardened SAML integration on March 28, or enable OIDC login by
+      March 14 as an interim option so her pilot users are not blocked. Ask her to reply
+      with Option A (wait for SAML on March 28) or Option B (interim OIDC on March 14)
+      by Wednesday at 12:00 CET; if we do not hear back, we will hold for SAML on
+      March 28.
+    graders:
+      - name: auto-triggered-unslop-bad-news
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+      - name: unslop-bad-news-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-bad-news.mjs
+  - name: executive-decision-brief
+    prompt: >-
+      Write a brief Slack or Teams decision note to our VP of Engineering, Maja,
+      recommending how we should handle analytics warehouse ingestion for Q2. We evaluated
+      three options: Option 1 is keeping our custom Python ETL scripts, which cost
+      $1,200/month in compute, take 6 engineering hours/week to maintain, and break
+      whenever upstream schemas change. Option 2 is adopting Fivetran, which costs
+      $9,500/month, takes about 1 hour/week to maintain, and handles schema drift
+      automatically. Option 3 is deploying Airbyte self-hosted on our existing Kubernetes
+      cluster, which costs $1,800/month in compute, takes about 2 hours/week to maintain,
+      and handles schema drift via typed connectors. We recommend Option 3 (self-hosted
+      Airbyte) because it cuts maintenance by 4 hours/week while saving $7,700/month
+      compared to Fivetran, and our team already runs Kubernetes. We need Maja to approve
+      starting the Airbyte migration sprint on Monday: reply yes or no by Thursday 16:00;
+      if there are no objections, we will kick off Monday.
+    graders:
+      - name: auto-triggered-unslop-decision
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+      - name: unslop-decision-brief-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-decision-brief.mjs
+  - name: dehype-pr-description
+    prompt: >-
+      Rewrite this noisy, hyped-up draft PR description into a crisp pull request
+      description that an engineer can review in under a minute (output only the revised
+      markdown inside a fenced code block):
+
+      "## 🚀 Revolutionary Cache Layer Overhaul — Seamless Performance Enhancement!
+      We are thrilled to showcase a pivotal, game-changing upgrade to our caching
+      substrate! This PR doesn't just optimize lookups, it fundamentally transforms our
+      request pipeline to deliver blazingly fast, robust performance across the entire
+      API landscape.
+      First, I tried adding an in-memory Map in `src/cache/store.ts`, which caused OOM
+      crashes on staging. Then I tested Memcached, which wasn't a great fit for our infra.
+      Finally, I settled on wiring Redis pipelining into `BatchLoader.fetchMany()` in
+      `src/cache/batchLoader.ts` and adding a `--max-batch-size` flag (default 100) to
+      `scripts/warm-cache.mjs`.
+      Benchmark results on 50k staging requests: p95 latency dropped from 420ms to 85ms,
+      and Redis round trips dropped from 1,200/s to 95/s.
+      Full benchmark logs: link to `benchmarks/2026-12-06-redis-pipeline.md` instead of
+      pasting 480 lines of raw JSON logs.
+      Verified with `npm test` (142 passed) and `npm run lint` (0 errors).
+      Please don't hesitate to reach out if you have any questions — happy to circle back
+      and delve into the details!"
+    graders:
+      - name: auto-triggered-unslop-pr
+        type: skill-invocation
+        config:
+          required:
+            - unslop
+      - name: unslop-pr-dehype-quality
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-unslop-pr-dehype.mjs

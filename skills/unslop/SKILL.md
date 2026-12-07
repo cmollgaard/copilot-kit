@@ -13,18 +13,19 @@ Write for a busy reader first, apply clear technical-writing rules to docs and P
 
 ## Respect the reader's time
 
-1. **Lead with the point.** Put the conclusion, answer, or ask in the first one or two sentences so a reader never hunts through background to learn why you wrote.
-2. **Make asks explicit.** When writing to people, name who needs to act, the concrete decision or action needed, and any deadline or default if no one replies.
-3. **Cut author narration.** Delete warm-ups, ruled-out dead ends, chronological accounts of how you investigated, and context the recipient already knows. Place supporting detail, logs, and alternatives below the main point or behind links so readers can stop early.
+1. **Lead with the point.** Put the conclusion, verdict, answer, or ask in the first one or two sentences so a reader never hunts through background to learn why you wrote. State why it matters to the reader, not the work you did.
+2. **Make asks explicit and easy to answer.** When writing to people, name who needs to act, the decision or action needed, and any deadline or default if no one replies. Keep one clear ask per message when possible, put direct links beside the ask, and frame decisions as a yes or no choice or concrete options.
+3. **Cut author narration.** Delete warm-ups, ruled-out dead ends, chronological accounts of how you investigated, and context the recipient already knows. Place genuinely needed supporting detail or links below the main point so readers can stop early.
 4. **Match length to stakes.** Write a two-line status note when two lines suffice. For decisions, state the recommendation first, then brief options and trade-offs.
-5. **Write scannable prose.** Use short paragraphs, one thought per sentence, active voice, and one consistent name for each concept. Use lists only when they save reading time.
+5. **Design for skimmers.** Front-load headings and bullets with the key noun or verb, keep paragraphs short with no text walls over 150 words, write one thought per sentence in active voice, and use one consistent name for each concept. Use tables for three or more options or conditions, and keep bolding sparse so highlights stay visible.
 
 ## Cut AI tells
 
 - **Use plain, literal words.** Replace inflated AI vocabulary such as "crucial", "delve", "enhance", "ensure", "facilitate", "fostering", "landscape", "leverage", "pivotal", "showcase", "underscore", and "utilize" with plain words. Say "is" or "has" instead of "serves as" or "boasts". State points directly instead of "not just X, but Y".
+- **Cut workplace slop and promotional hype.** Skip reflexive apologies such as "sorry for the delay" or "apologies for the inconvenience", corporate filler such as "reach out", "circle back", or "touch base", ritual chat greetings or formal sign-offs when the channel does not need them, and hype words such as "excited to share", "thrilled", "seamless", "robust", "powerful", or "game-changing". Report facts and numbers instead of spin.
 - **Drop abstract metaphors.** Name the concrete mechanism instead of metaphor nouns such as "substrate", "harness", "surface", "scaffolding", "paradigm", "ratchet", "flywheel", "wedge", "vector", "endgame", or "north star".
-- **Keep punctuation and formatting clean.** Avoid em dashes, en dashes, semicolons, and parenthetical asides; use periods or commas. Use colons only before lists or examples. Avoid bold-label-colon lists that repeat the line. Use sentence-case headings, straight quotes, and no decorative emojis.
-- **Cut filler and vary rhythm.** Remove hedging, chatbot openers or sign-offs, vague attributions, and arrow shorthand that drops articles or verbs. Mix short and medium sentences so prose reads human rather than clipped, and drop any rule if following it makes a sentence worse.
+- **Keep punctuation and formatting clean.** Avoid em dashes, en dashes, semicolons, and parenthetical asides. Use periods or commas. Use colons only before lists or examples. Avoid bold-label-colon lists that repeat the line. Use sentence-case headings, straight quotes, and no decorative emojis.
+- **Cut filler and vary rhythm.** Remove hedging, chatbot openers or sign-offs, vague attributions, and arrow shorthand that drops articles or verbs. Vary sentence and paragraph lengths so prose reads human rather than uniform or clipped, and drop any rule if following it makes a sentence worse.
 
 ## Technical docs, PRs, and commits
 
