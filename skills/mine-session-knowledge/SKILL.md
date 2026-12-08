@@ -14,7 +14,7 @@ Extract durable declarative knowledge from recent coding sessions, review it wit
 2. **Inventory existing notes.** Run `knowledge_graph.py notes --profile <profile>` so you can detect duplicates, refinements, and superseded decisions before extracting new ones.
 3. **Export unmined sessions out of context.** Run:
    `uv tool run --from graphifyy python $HOME/.copilot/scripts/knowledge_graph.py export-sessions --profile <profile> --days 30`
-   Add `--include-untagged` only when the user wants general non-repo chats included. Inspect only the returned manifest summary; never load raw databases or `.env` files into context.
+   Add `--include-untagged` only when the user wants general non-repo chats included. Inspect only the returned manifest summary; never load raw databases or `.env` files into context. When `session_store_sql` is available, also check recent cloud sessions that may be absent from local SQLite or hold newer turns from other machines.
 4. **Shard extraction across parallel read-only subagents.** Assign each exported `chunk_NN.md` file in the local cache to a parallel read-only subagent. Have each subagent extract only durable, non-obvious knowledge:
    - Architectural decisions and rejected alternatives (`type: decision`)
    - Verified incident root causes and fixes (`type: incident`)
@@ -26,7 +26,8 @@ Extract durable declarative knowledge from recent coding sessions, review it wit
 7. **Write notes, compile the central graph, and advance watermarks.** Write approved atomic `.md` files under `<profile_root>/notes/<type>/<slug>.md` using YAML frontmatter (`id`, `title`, `type`, `status`, `superseded_by`, `captured_at`, `repos`, `sessions`, `code_refs`, `entities`, `relations`). Run:
    - `uv tool run --from graphifyy python $HOME/.copilot/scripts/knowledge_graph.py compile --profile <profile>`
    - `uv tool run --from graphifyy python $HOME/.copilot/scripts/knowledge_graph.py mark-mined --profile <profile> <session_ids...>`
-   Delete the temporary `session-export` folder in local cache once compilation succeeds, and report node counts, communities, and any stale `code_refs` warnings.
+   - `uv tool run --from graphifyy python $HOME/.copilot/scripts/knowledge_graph.py mark-skipped --profile <profile> --reason personal-only <session_ids...>` for reviewed sessions with no durable knowledge
+   Delete the temporary `session-export` folder in local cache once compilation succeeds, and report node counts, communities, repo freshness warnings, and any stale `code_refs` warnings.
 
 ## Done when
 

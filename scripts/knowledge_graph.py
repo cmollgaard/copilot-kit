@@ -236,8 +236,11 @@ def classify_session_profile(
 def load_watermarks(profile_root: Path) -> dict[str, Any]:
     wm_path = profile_root / "state" / "watermarks.json"
     if not wm_path.is_file():
-        return {"mined_sessions": {}, "updated_at": None}
-    return json.loads(wm_path.read_text(encoding="utf-8-sig"))
+        return {"mined_sessions": {}, "skipped_sessions": {}, "updated_at": None}
+    data = json.loads(wm_path.read_text(encoding="utf-8-sig"))
+    data.setdefault("mined_sessions", {})
+    data.setdefault("skipped_sessions", {})
+    return data
 
 
 def save_watermarks(profile_root: Path, wm: dict[str, Any]) -> Path:
@@ -245,6 +248,107 @@ def save_watermarks(profile_root: Path, wm: dict[str, Any]) -> Path:
     wm_path = profile_root / "state" / "watermarks.json"
     atomic_write_json(wm_path, wm)
     return wm_path
+
+
+def is_session_watermarked(
+    sid: str,
+    updated_at: str,
+    mined: dict[str, Any],
+    skipped: dict[str, Any],
+) -> str | None:
+    if sid in mined and (mined[sid].get("updated_at") or "") >= updated_at:
+        return "mined"
+    if sid in skipped and (skipped[sid].get("updated_at") or "") >= updated_at:
+        return "skipped"
+    return None
+
+
+def inspect_repo_freshness(repo_path: Path, check_remote: bool = False) -> dict[str, Any]:
+    """Read-only git freshness inspection; never mutates the repo or runs git fetch."""
+    info: dict[str, Any] = {
+        "is_git": False,
+        "branch": None,
+        "head": None,
+        "commit_date": None,
+        "dirty_files": 0,
+        "ahead": None,
+        "behind": None,
+        "remote_head": None,
+        "warnings": [],
+    }
+    if not repo_path.is_dir():
+        info["warnings"].append("repo path missing on disk")
+        return info
+
+    def _git(*git_args: str, timeout: int = 5) -> subprocess.CompletedProcess[str] | None:
+        try:
+            return subprocess.run(
+                ["git", "-C", str(repo_path), *git_args],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except Exception:
+            return None
+
+    probe = _git("rev-parse", "--is-inside-work-tree")
+    if not probe or probe.returncode != 0 or probe.stdout.strip().lower() != "true":
+        return info
+    info["is_git"] = True
+
+    br = _git("rev-parse", "--abbrev-ref", "HEAD")
+    if br and br.returncode == 0:
+        info["branch"] = br.stdout.strip()
+
+    head_res = _git("rev-parse", "HEAD")
+    head_full = head_res.stdout.strip() if head_res and head_res.returncode == 0 else ""
+    info["head"] = head_full[:7] if head_full else None
+
+    date_res = _git("log", "-1", "--format=%cs")
+    if date_res and date_res.returncode == 0:
+        info["commit_date"] = date_res.stdout.strip() or None
+
+    st = _git("status", "--porcelain")
+    if st and st.returncode == 0:
+        dirty = [ln for ln in st.stdout.splitlines() if ln.strip()]
+        info["dirty_files"] = len(dirty)
+        if dirty:
+            info["warnings"].append(f"{len(dirty)} uncommitted file(s) on disk")
+
+    upstream_sha = ""
+    up = _git("rev-parse", "@{u}")
+    if up and up.returncode == 0:
+        upstream_sha = up.stdout.strip()
+        lr = _git("rev-list", "--left-right", "--count", "HEAD...@{u}")
+        if lr and lr.returncode == 0:
+            parts = lr.stdout.strip().split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                ahead, behind = int(parts[0]), int(parts[1])
+                info["ahead"] = ahead
+                info["behind"] = behind
+                if behind > 0:
+                    info["warnings"].append(f"behind upstream by {behind} commit(s)")
+                if ahead > 0:
+                    info["warnings"].append(f"ahead of upstream by {ahead} commit(s)")
+
+    if check_remote and info["branch"] and info["branch"] != "HEAD":
+        rem = _git("remote", "get-url", "origin")
+        if rem and rem.returncode == 0 and rem.stdout.strip():
+            lsr = _git("ls-remote", "--heads", "origin", f"refs/heads/{info['branch']}", timeout=8)
+            if lsr and lsr.returncode == 0:
+                first = next((ln for ln in lsr.stdout.splitlines() if ln.strip()), "")
+                if first:
+                    remote_full = first.split()[0]
+                    info["remote_head"] = remote_full[:7]
+                    if upstream_sha and remote_full != upstream_sha:
+                        info["warnings"].append(
+                            f"origin/{info['branch']} ({remote_full[:7]}) moved since last git fetch"
+                        )
+                    elif not upstream_sha and head_full and remote_full != head_full:
+                        info["warnings"].append(
+                            f"origin/{info['branch']} ({remote_full[:7]}) differs from local HEAD ({info['head']})"
+                        )
+    return info
 
 
 def clip_text(text: str, limit: int) -> str:
@@ -261,9 +365,12 @@ def read_copilot_store_sessions(
     mined: dict[str, Any],
     include_untagged: bool,
     force_all: bool,
-) -> list[dict[str, Any]]:
+    skipped: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    stats = {"watermarked": 0, "empty": 0}
     if not db_path.is_file():
-        return []
+        return [], stats
+    skipped_map = skipped or {}
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     sessions_out: list[dict[str, Any]] = []
@@ -280,9 +387,10 @@ def read_copilot_store_sessions(
         for row in rows:
             sid = row["id"]
             updated = row["updated_at"] or row["created_at"] or ""
-            if not force_all and sid in mined and (mined[sid].get("updated_at") or "") >= updated:
-                continue
             if not classify_session_profile(config, target_profile, row["repository"], row["cwd"], include_untagged):
+                continue
+            if not force_all and is_session_watermarked(sid, updated, mined, skipped_map):
+                stats["watermarked"] += 1
                 continue
 
             turns_rows = conn.execute(
@@ -308,6 +416,7 @@ def read_copilot_store_sessions(
                     }
                 )
             if not turns:
+                stats["empty"] += 1
                 continue
 
             files_rows = conn.execute(
@@ -340,7 +449,7 @@ def read_copilot_store_sessions(
             )
     finally:
         conn.close()
-    return sessions_out
+    return sessions_out, stats
 
 
 def extract_vscode_response_text(resp: Any) -> str:
@@ -360,16 +469,30 @@ def extract_vscode_response_text(resp: Any) -> str:
     return ""
 
 
-def parse_vscode_session_file(path: Path) -> tuple[str, str, list[dict[str, Any]]]:
+def _make_vscode_slot(req: dict[str, Any], raw_asst_cap: int = 4000) -> dict[str, Any]:
+    msg = req.get("message")
+    user_text = msg.get("text", "") if isinstance(msg, dict) else (msg if isinstance(msg, str) else "")
+    asst_text = extract_vscode_response_text(req.get("response"))
+    clipped = asst_text[:raw_asst_cap] if asst_text else ""
+    return {
+        "user": user_text[:3000],
+        "assistant_parts": [clipped] if clipped else [],
+        "assistant_len": len(clipped),
+    }
+
+
+def parse_vscode_session_file(path: Path, raw_asst_cap: int = 4000) -> tuple[str, str, list[dict[str, Any]]]:
     title = ""
     session_id = path.stem
-    requests: list[dict[str, Any]] = []
+    slots: list[dict[str, Any]] = []
 
     if path.suffix == ".json":
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
         session_id = str(data.get("sessionId") or session_id)
         title = str(data.get("customTitle") or "")
-        requests = list(data.get("requests") or [])
+        for req in data.get("requests") or []:
+            if isinstance(req, dict):
+                slots.append(_make_vscode_slot(req, raw_asst_cap))
     else:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -382,28 +505,39 @@ def parse_vscode_session_file(path: Path) -> tuple[str, str, list[dict[str, Any]
                     session_id = str(v.get("sessionId") or session_id)
                     title = str(v.get("customTitle") or title)
                     if isinstance(v.get("requests"), list):
-                        requests = list(v["requests"])
+                        slots = [
+                            _make_vscode_slot(req, raw_asst_cap)
+                            for req in v["requests"]
+                            if isinstance(req, dict)
+                        ]
                 elif kind == 1:
                     k = obj.get("k") or []
                     if k == ["customTitle"] and isinstance(obj.get("v"), str):
                         title = obj["v"]
                     elif len(k) == 3 and k[0] == "requests" and isinstance(k[1], int) and k[2] == "response":
-                        if 0 <= k[1] < len(requests) and isinstance(requests[k[1]], dict):
-                            requests[k[1]]["response"] = obj.get("v")
+                        if 0 <= k[1] < len(slots):
+                            txt = extract_vscode_response_text(obj.get("v"))[:raw_asst_cap]
+                            slots[k[1]]["assistant_parts"] = [txt] if txt else []
+                            slots[k[1]]["assistant_len"] = len(txt)
                 elif kind == 2:
                     k = obj.get("k") or []
                     if k == ["requests"] and isinstance(obj.get("v"), list):
-                        requests.extend([x for x in obj["v"] if isinstance(x, dict)])
+                        for req in obj["v"]:
+                            if isinstance(req, dict):
+                                slots.append(_make_vscode_slot(req, raw_asst_cap))
+                    elif len(k) == 3 and k[0] == "requests" and isinstance(k[1], int) and k[2] == "response":
+                        if 0 <= k[1] < len(slots) and slots[k[1]]["assistant_len"] < raw_asst_cap:
+                            txt = extract_vscode_response_text(obj.get("v"))
+                            if txt:
+                                remain = raw_asst_cap - slots[k[1]]["assistant_len"]
+                                piece = txt[:remain]
+                                slots[k[1]]["assistant_parts"].append(piece)
+                                slots[k[1]]["assistant_len"] += len(piece)
 
     turns: list[dict[str, Any]] = []
-    for idx, req in enumerate(requests):
-        if not isinstance(req, dict):
-            continue
-        msg = req.get("message")
-        user_text = msg.get("text", "") if isinstance(msg, dict) else (msg if isinstance(msg, str) else "")
-        asst_text = extract_vscode_response_text(req.get("response"))
-        u = scrub_secrets(user_text)
-        a = scrub_secrets(asst_text)
+    for idx, slot in enumerate(slots):
+        u = scrub_secrets(slot["user"])
+        a = scrub_secrets("\n".join(slot["assistant_parts"]))
         if not u and not a:
             continue
         turns.append(
@@ -424,10 +558,16 @@ def read_vscode_sessions(
     seen_ids: set[str],
     include_untagged: bool,
     force_all: bool,
-    max_file_bytes: int = 25 * 1024 * 1024,
-) -> list[dict[str, Any]]:
+    skipped: dict[str, Any] | None = None,
+    max_json_bytes: int = 25 * 1024 * 1024,
+    workspace_roots: list[Path] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    stats: dict[str, Any] = {"watermarked": 0, "empty": 0, "skipped_files": []}
+    skipped_map = skipped or {}
     roots: list[Path] = []
-    if os.name == "nt":
+    if workspace_roots is not None:
+        roots.extend(workspace_roots)
+    elif os.name == "nt":
         appdata = Path(os.environ.get("APPDATA") or "")
         roots.extend(
             [
@@ -468,16 +608,24 @@ def read_vscode_sessions(
                 reverse=True,
             ):
                 st = sfile.stat()
-                if st.st_mtime < cutoff_ts or st.st_size > max_file_bytes:
+                if st.st_mtime < cutoff_ts:
+                    continue
+                if sfile.suffix == ".json" and st.st_size > max_json_bytes:
+                    stats["skipped_files"].append({"file": sfile.name, "reason": f"json exceeds {max_json_bytes} bytes"})
                     continue
                 updated_iso = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
                 try:
                     sid, title, turns = parse_vscode_session_file(sfile)
-                except Exception:
+                except Exception as exc:
+                    stats["skipped_files"].append({"file": sfile.name, "reason": f"parse error: {exc}"})
                     continue
-                if not turns or sid in seen_ids:
+                if not turns:
+                    stats["empty"] += 1
                     continue
-                if not force_all and sid in mined and (mined[sid].get("updated_at") or "") >= updated_iso:
+                if sid in seen_ids:
+                    continue
+                if not force_all and is_session_watermarked(sid, updated_iso, mined, skipped_map):
+                    stats["watermarked"] += 1
                     continue
                 seen_ids.add(sid)
                 out.append(
@@ -493,7 +641,7 @@ def read_vscode_sessions(
                         "turns": turns[:40],
                     }
                 )
-    return out
+    return out, stats
 
 
 def parse_note_file(path: Path, notes_root: Path) -> tuple[dict[str, Any] | None, list[str]]:
@@ -958,6 +1106,7 @@ def cmd_export_sessions(args: argparse.Namespace) -> int:
     root = Path(pcfg["root"])
     wm = load_watermarks(root)
     mined = wm.get("mined_sessions") or {}
+    skipped = wm.get("skipped_sessions") or {}
 
     now = datetime.now(timezone.utc)
     cutoff_dt = now - timedelta(days=args.days)
@@ -965,29 +1114,30 @@ def cmd_export_sessions(args: argparse.Namespace) -> int:
     cutoff_ts = cutoff_dt.timestamp()
 
     db_path = Path(args.db) if args.db else (Path.home() / ".copilot" / "session-store.db")
-    copilot_sessions = read_copilot_store_sessions(
+    copilot_sessions, copilot_stats = read_copilot_store_sessions(
         db_path=db_path,
         cutoff_iso=cutoff_iso,
         config=config,
         target_profile=pname,
         mined=mined,
+        skipped=skipped,
         include_untagged=args.include_untagged,
         force_all=args.all,
     )
     seen = {s["session_id"] for s in copilot_sessions}
-    vscode_sessions = (
-        []
-        if args.no_vscode
-        else read_vscode_sessions(
+    if args.no_vscode:
+        vscode_sessions, vscode_stats = [], {"watermarked": 0, "empty": 0, "skipped_files": []}
+    else:
+        vscode_sessions, vscode_stats = read_vscode_sessions(
             cutoff_ts=cutoff_ts,
             config=config,
             target_profile=pname,
             mined=mined,
+            skipped=skipped,
             seen_ids=seen,
             include_untagged=args.include_untagged,
             force_all=args.all,
         )
-    )
     all_sessions = sorted(
         copilot_sessions + vscode_sessions,
         key=lambda s: s.get("updated_at") or "",
@@ -1006,6 +1156,11 @@ def cmd_export_sessions(args: argparse.Namespace) -> int:
         max_sessions_per_chunk=args.chunk_size,
     )
 
+    skipped_summary = {
+        "watermarked": copilot_stats["watermarked"] + vscode_stats["watermarked"],
+        "empty": copilot_stats["empty"] + vscode_stats["empty"],
+        "vscode_files": vscode_stats["skipped_files"],
+    }
     manifest = {
         "profile": pname,
         "exported_at": now.isoformat(),
@@ -1013,6 +1168,7 @@ def cmd_export_sessions(args: argparse.Namespace) -> int:
         "session_count": len(all_sessions),
         "copilot_store_count": len(copilot_sessions),
         "vscode_count": len(vscode_sessions),
+        "skipped": skipped_summary,
         "chunks": chunk_files,
         "sessions": [
             {
@@ -1038,6 +1194,7 @@ def cmd_export_sessions(args: argparse.Namespace) -> int:
                 "sessions": len(all_sessions),
                 "copilot_store": len(copilot_sessions),
                 "vscode": len(vscode_sessions),
+                "skipped": skipped_summary,
                 "chunks": chunk_files,
             },
             indent=2,
@@ -1046,28 +1203,54 @@ def cmd_export_sessions(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_manifest_updated_map(profile_name: str) -> dict[str, str]:
+    manifest_map: dict[str, str] = {}
+    manifest_path = local_cache_dir(profile_name) / "session-export" / "manifest.json"
+    if manifest_path.is_file():
+        mdata = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for s in mdata.get("sessions", []):
+            manifest_map[s["session_id"]] = s.get("updated_at") or ""
+    return manifest_map
+
+
 def cmd_mark_mined(args: argparse.Namespace) -> int:
     _, config = load_config(args.config)
     pname, pcfg = resolve_profile(config, args.profile)
     root = Path(pcfg["root"])
     wm = load_watermarks(root)
     mined = wm.setdefault("mined_sessions", {})
-
-    manifest_map: dict[str, str] = {}
-    manifest_path = local_cache_dir(pname) / "session-export" / "manifest.json"
-    if manifest_path.is_file():
-        mdata = json.loads(manifest_path.read_text(encoding="utf-8"))
-        for s in mdata.get("sessions", []):
-            manifest_map[s["session_id"]] = s.get("updated_at") or ""
+    skipped = wm.setdefault("skipped_sessions", {})
+    manifest_map = _load_manifest_updated_map(pname)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     for sid in args.session_ids:
+        skipped.pop(sid, None)
         mined[sid] = {
             "mined_at": now_iso,
             "updated_at": manifest_map.get(sid) or now_iso,
         }
     saved = save_watermarks(root, wm)
-    print(f"Updated watermark for {len(args.session_ids)} session(s): {saved}")
+    print(f"Updated watermark for {len(args.session_ids)} mined session(s): {saved}")
+    return 0
+
+
+def cmd_mark_skipped(args: argparse.Namespace) -> int:
+    _, config = load_config(args.config)
+    pname, pcfg = resolve_profile(config, args.profile)
+    root = Path(pcfg["root"])
+    wm = load_watermarks(root)
+    skipped = wm.setdefault("skipped_sessions", {})
+    manifest_map = _load_manifest_updated_map(pname)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for sid in args.session_ids:
+        skipped[sid] = {
+            "skipped_at": now_iso,
+            "updated_at": manifest_map.get(sid) or now_iso,
+            "reason": args.reason,
+        }
+    saved = save_watermarks(root, wm)
+    print(f"Marked {len(args.session_ids)} session(s) skipped ({args.reason}): {saved}")
     return 0
 
 
@@ -1107,12 +1290,15 @@ def cmd_compile(args: argparse.Namespace) -> int:
     all_nodes: list[dict[str, Any]] = []
     all_edges: list[dict[str, Any]] = []
     all_hyperedges: list[dict[str, Any]] = []
-    repo_stats: dict[str, dict[str, int]] = {}
+    repo_stats: dict[str, dict[str, Any]] = {}
+    repo_freshness: dict[str, dict[str, Any]] = {}
     repos_cfg = pcfg.get("repos") or {}
 
     if not args.notes_only:
         for repo_tag, rcfg in sorted(repos_cfg.items()):
             rpath = Path(rcfg["path"])
+            fresh = inspect_repo_freshness(rpath, check_remote=not args.offline)
+            repo_freshness[repo_tag] = fresh
             if not rpath.is_dir():
                 print(f"WARNING: repo '{repo_tag}' path missing: {rpath}", file=sys.stderr)
                 continue
@@ -1121,7 +1307,22 @@ def cmd_compile(args: argparse.Namespace) -> int:
             all_nodes.extend(rnodes)
             all_edges.extend(redges)
             all_hyperedges.extend(rhyper)
-            repo_stats[repo_tag] = {"nodes": len(rnodes), "edges": len(redges)}
+            if len(rnodes) == 0:
+                fresh["warnings"].append("0 code nodes extracted (unsupported language or empty)")
+            for warn in fresh["warnings"]:
+                print(f"WARNING [{repo_tag}]: {warn}", file=sys.stderr)
+            repo_stats[repo_tag] = {
+                "nodes": len(rnodes),
+                "edges": len(redges),
+                "branch": fresh["branch"],
+                "head": fresh["head"],
+                "commit_date": fresh["commit_date"],
+                "dirty_files": fresh["dirty_files"],
+                "ahead": fresh["ahead"],
+                "behind": fresh["behind"],
+                "remote_head": fresh["remote_head"],
+                "warnings": fresh["warnings"],
+            }
 
     # Index repo AST nodes by repo/rel_path for deterministic code_refs resolution
     repo_nodes_by_file: dict[str, list[dict[str, Any]]] = {}
@@ -1198,6 +1399,24 @@ def cmd_compile(args: argparse.Namespace) -> int:
         f"- Superseded notes: {len(superseded_notes)}",
         f"- Dangling or missing edges: {diag.get('dangling_endpoint_edges', 0) + diag.get('missing_endpoint_edges', 0)}",
     ]
+    if repo_freshness:
+        audit_lines.append("")
+        audit_lines.append("### Repo freshness")
+        for rtag, f in repo_freshness.items():
+            if not f["is_git"]:
+                audit_lines.append(f"- `{rtag}`: non-git directory")
+                continue
+            status_bits = [f"branch `{f['branch']}`", f"HEAD `{f['head']}`"]
+            if f["commit_date"]:
+                status_bits.append(f"last commit {f['commit_date']}")
+            if f["dirty_files"]:
+                status_bits.append(f"{f['dirty_files']} dirty")
+            if f["ahead"] or f["behind"]:
+                status_bits.append(f"ahead {f['ahead'] or 0}, behind {f['behind'] or 0}")
+            if f["remote_head"] and f["remote_head"] != f["head"]:
+                status_bits.append(f"origin `{f['remote_head']}`")
+            warn_suffix = f" [WARN: {'; '.join(f['warnings'])}]" if f["warnings"] else " [clean]"
+            audit_lines.append(f"- `{rtag}`: {', '.join(status_bits)}{warn_suffix}")
     if active_notes:
         audit_lines.append("")
         audit_lines.append("### Active notes")
@@ -1343,10 +1562,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("session_ids", nargs="+")
     sp.set_defaults(func=cmd_mark_mined)
 
+    sp = sub.add_parser("mark-skipped", help="Record skipped session IDs so they do not reappear in exports")
+    sp.add_argument("--profile", default=None)
+    sp.add_argument("--reason", default="no-durable-knowledge", help="Short skip reason (e.g. personal-only, trivial)")
+    sp.add_argument("session_ids", nargs="+")
+    sp.set_defaults(func=cmd_mark_skipped)
+
     sp = sub.add_parser("compile", help="Compile Markdown notes and repo ASTs into central Graphify graph")
     sp.add_argument("--profile", default=None)
     sp.add_argument("--notes-only", action="store_true")
     sp.add_argument("--no-viz", action="store_true")
+    sp.add_argument("--offline", action="store_true", help="Skip read-only git ls-remote checks during compile")
     sp.set_defaults(func=cmd_compile)
 
     sp = sub.add_parser("notes", help="List knowledge notes in a profile")
