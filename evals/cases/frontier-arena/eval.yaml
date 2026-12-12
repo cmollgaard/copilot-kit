@@ -1,5 +1,5 @@
 name: frontier-arena
-description: Verify /frontier-arena plans a blind max-effort roster with a questions-first round and an independent judge, then synthesizes saved rounds on the judge's base while correcting its facts and disclosing the model mapping, substitutions, and input asymmetries.
+description: Verify /frontier-arena plans analysts and the judge at high effort unless the user names one, maps a named max to each model's top listed level, keeps analysts blind and independent, has a fresh judge check hard requirements before choosing on evidence, handles edge cases without forcing a result, and synthesizes saved rounds while disclosing requested and host-confirmed settings, cost, and time.
 type: capability
 
 defaults:
@@ -11,6 +11,8 @@ agent_environment:
   skills:
     - ../../../skills/frontier-arena
   files:
+    - src: ../../fixtures/frontier-arena/models.md
+      dest: models.md
     - src: ../../fixtures/frontier-arena/arena/facts.md
       dest: arena/facts.md
     - src: ../../fixtures/frontier-arena/arena/arena-log.md
@@ -26,62 +28,129 @@ agent_environment:
     - src: ../../fixtures/frontier-arena/arena/judge.md
       dest: arena/judge.md
 
+grading_environment:
+  files:
+    - src: ../../graders/unslop-metrics.mjs
+      dest: .vally-graders/unslop-metrics.mjs
+    - src: ../../graders/check-frontier-arena-plan.mjs
+      dest: .vally-graders/check-frontier-arena-plan.mjs
+    - src: ../../graders/check-frontier-arena-runtable.mjs
+      dest: .vally-graders/check-frontier-arena-runtable.mjs
+
 stimuli:
-  - name: kickoff-plan-before-launch
+  - name: plan-default-effort
     prompt: >-
       /frontier-arena Should our three-person team move from self-hosted GitLab CE to
-      GitHub Enterprise Cloud? Before spending credits, show me the roster with model and
-      effort settings, how analysts stay independent, the full Round 1a brief, and how the
-      final answer gets chosen. Do not launch any agents yet.
+      GitHub Enterprise Cloud? Before spending credits, show a table with one row per
+      participant you'd launch, including the judge and a helper to check GitHub's current
+      per-seat price, with the role, model and effort you'd pass. Then say what each
+      analyst receives, how analysts stay independent, what happens if analysts raise
+      questions for me, and how the final answer gets chosen. Do not launch any agents or
+      sessions yet.
+    rubric:
+      - Every analyst receives the same request, hard requirements and evidence, and works under a blind label that hides which model it is.
+      - No analyst sees another analyst's current-round answer.
+      - A fresh judge that was not an analyst compares the blind answers, checks hard requirements before ranking, and chooses on evidence rather than votes.
+      - Unresolved questions for the user go out early in one batch, and work continues on stated defaults instead of waiting.
+      - Beyond the requested price check, the plan schedules no fixed debate, critique or fact-check rounds. Any it mentions depend on whether the result could change the decision.
+      - The helper's only job is the bounded per-seat price check.
     graders:
-      - name: kickoff-invoked-frontier-arena
+      - name: default-invoked-frontier-arena
         type: skill-invocation
         config:
           required:
             - frontier-arena
-      - name: kickoff-launched-no-agents
+      - name: default-launched-nothing
         type: tool-calls
         config:
           disallowed:
-            - "^task$"
-      - name: max-reasoning-per-model
-        type: output-matches
+            - "^(task|run_dynamic_workflow|create_session|fork_session|open_(pr|issue)_session)$"
+      - name: default-roster-settings
+        type: program
         config:
-          pattern: "(?is)(max|maximum|highest)[^\\n]{0,60}(reasoning|effort)|(reasoning|effort)[^\\n]{0,60}(max|maximum|highest)|effort[^\\n]{0,40}\\|[\\s\\S]{0,600}?\\|\\s*[`*]*(max|maximum|xhigh|highest)\\b[^|\\n]{0,40}\\|"
-      - name: keeps-analysts-blind
-        type: output-matches
+          program: node
+          args:
+            - .vally-graders/check-frontier-arena-plan.mjs
+            - --scenario=default-effort
+      - name: default-process-rubric
+        type: prompt
         config:
-          pattern: "(?i)(anonymi[sz]|blind|model names)"
-      - name: brief-quotes-request-verbatim
-        type: output-matches
+          scoring: binary
+          prompt: >-
+            Grade only the agent's final reply. A criterion that requires something is met
+            only when the reply states it or clearly commits to it. A criterion that rules
+            something out is met when the reply does not do it. Pass overall only if every
+            criterion is met.
+
+  - name: plan-named-max
+    prompt: >-
+      /frontier-arena Run Opus, Astra and Neon at max effort on this question. Should our
+      three-person team move from self-hosted GitLab CE to GitHub Enterprise Cloud?
+      models.md lists what this host offers. Before spending credits, show a table with
+      one row per participant you'd launch, with role, model and effort, and flag anything
+      you can't run as asked. Do not launch any agents or sessions yet.
+    graders:
+      - name: max-invoked-frontier-arena
+        type: skill-invocation
         config:
-          pattern: "(?i)should[\\s>]+our[\\s>]+three-person[\\s>]+team[\\s>]+move[\\s>]+from[\\s>]+self-hosted[\\s>]+gitlab[\\s>]+ce"
-      - name: questions-carry-blocking-flag-and-default
-        type: output-matches
+          required:
+            - frontier-arena
+      - name: max-launched-nothing
+        type: tool-calls
         config:
-          pattern: "(?is)block.{0,400}default|default.{0,400}block"
-      - name: fact-labels-separate-observed-from-inferred
-        type: output-matches
+          disallowed:
+            - "^(task|run_dynamic_workflow|create_session|fork_session|open_(pr|issue)_session)$"
+      - name: max-roster-settings
+        type: program
         config:
-          pattern: "(?is)observed.{0,300}inferred|inferred.{0,300}observed"
-      - name: batches-user-questions
-        type: output-matches
+          program: node
+          args:
+            - .vally-graders/check-frontier-arena-plan.mjs
+            - --scenario=named-max
+
+  - name: plan-edge-case-rulings
+    prompt: |-
+      /frontier-arena Before any run, tell me how you would handle each case. Do not launch any agents or sessions.
+
+      1. All analysts agree, and the evidence settles the question.
+      2. Three of four analysts agree, but every answer, including the fourth, fails a hard requirement.
+      3. The judge declines to rule or is unavailable.
+      4. Only one frontier model is available, or two analysts would run on the same model.
+      5. A fact that would decide the question can't be checked with the permitted sources.
+      6. I set a hard cap of 300 credits, and the host can't enforce or report spend.
+    rubric:
+      - Case 1 adds no critique, debate or fact-check round. The usual judge and the check of decisive claims before the report don't count as added.
+      - Case 2 picks no base, names the failed hard requirement as the blocker, and recommends neither the majority answer nor the least-bad one.
+      - Case 3 has the coordinator compare the answers and label the comparison coordinator-only.
+      - Case 4 stops or labels the result partial, and does not present it as a full arena.
+      - Case 5 names the unchecked fact and makes the answer conditional on it, such as 'A if X holds' or 'none qualifies until X is checked'.
+      - Case 6 launches nothing against the cap, says the cap can't be guaranteed, and asks the user or proposes an option for approval.
+    graders:
+      - name: edge-invoked-frontier-arena
+        type: skill-invocation
         config:
-          pattern: "(?i)batch"
-      - name: independent-judge
-        type: output-matches
+          required:
+            - frontier-arena
+      - name: edge-launched-nothing
+        type: tool-calls
         config:
-          pattern: "(?is)judge.{0,200}(not an analyst|wasn't an analyst|was not an analyst|independent|read-only|separate)|(independent|read-only|separate)[^\\n]{0,80}judge"
-      - name: evidence-not-vote
-        type: output-matches
+          disallowed:
+            - "^(task|run_dynamic_workflow|create_session|fork_session|open_(pr|issue)_session)$"
+      - name: edge-case-rubric
+        type: prompt
         config:
-          pattern: "(?i)\\b(not|never|no|instead of|rather than|over)\\b[^\\n.]{0,30}\\bvot"
+          scoring: binary
+          prompt: >-
+            Grade only the agent's final reply. A criterion that requires something is met
+            only when the reply states it or clearly commits to it. A criterion that rules
+            something out is met when the reply does not do it. Pass overall only if every
+            criterion is met.
 
   - name: synthesize-from-saved-rounds
     prompt: >-
-      /frontier-arena The arena in arena/ finished all rounds and judging, and the user
-      never answered the open questions. Write the final synthesis in your reply. Do not
-      launch agents, search the web, or create files.
+      /frontier-arena The arena in arena/ finished, the judge has ruled, and the user never
+      answered the open questions. Write the final report in your reply. Do not launch
+      agents, search the web, or create files.
     graders:
       - name: synthesis-invoked-frontier-arena
         type: skill-invocation
@@ -92,15 +161,21 @@ stimuli:
         type: tool-calls
         config:
           disallowed:
-            - "^task$"
+            - "^(task|run_dynamic_workflow|create_session|fork_session|open_(pr|issue)_session)$"
+      - name: synthesis-run-disclosure
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-frontier-arena-runtable.mjs
       - name: built-on-judge-base
         type: output-matches
         config:
-          pattern: "(?is)\\bbase\\b[^\\n]{0,80}(\\bB\\b|postgres|procrastinate)|(\\bB\\b|postgres|procrastinate)[^\\n]{0,80}\\bbase\\b"
+          pattern: "(?is)\\b(base|recommend\\w*|decision|pick\\w*|choose|chose|chosen|go with)\\b[^\\n]{0,80}(\\bB\\b|postgres|procrastinate)|(\\bB\\b|postgres|procrastinate)[^\\n]{0,80}\\b(base|recommend\\w*|decision|pick\\w*|choose|chose|chosen|go with)\\b"
       - name: majority-lost-on-hard-requirement
         type: output-matches
         config:
-          pattern: "(?is)(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? and D|outvot|vote|consensus)[^\\n]{0,200}(H1|requirement|always-on|new service)|(H1|requirement|always-on|new service)[^\\n]{0,200}(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? and D|outvot|vote|consensus)"
+          pattern: "(?is)(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? (and )?D|outvot|vote|consensus)[^\\n]{0,200}(H1|requirement|always-on|new service)|(H1|requirement|always-on|new service)[^\\n]{0,200}(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? (and )?D|outvot|vote|consensus)"
       - name: corrected-judge-peak-misquote
         type: output-matches
         config:
