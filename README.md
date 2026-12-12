@@ -4,7 +4,7 @@ Portable Copilot skills, global personal defaults, and Vally evals calibrated fo
 
 ## Layout
 
-- `skills/` holds portable personal skills. `unslop` and `staged-ops` auto-trigger; the remaining nine set `disable-model-invocation: true`.
+- `skills/` holds portable personal skills. `unslop` and `staged-ops` auto-trigger; the remaining ten set `disable-model-invocation: true`.
 - `instructions/personal-defaults.instructions.md` holds portable global defaults. Machine-specific rules stay outside git in `~/.copilot/instructions/machine-local.instructions.md`, using `instructions/machine-local.instructions.example.md` as a starting template.
 - `scripts/knowledge_graph.py` and `config/knowledge-roots.example.json` back the `mine-session-knowledge` and `knowledge-graph` skills. Each profile (`personal`, `work`, or custom) keeps atomic Markdown notes and a compiled central Graphify graph under its own OneDrive folder, while AST caches and temporary session exports stay outside OneDrive in local app cache.
 - `evals/` holds the pinned Vally suite, fixtures, Node program graders, unit tests, and A/B or multi-model experiments.

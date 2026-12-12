@@ -18,6 +18,7 @@ agent_environment:
     - ../../../skills/blast-radius
     - ../../../skills/mine-session-patterns
     - ../../../skills/bro
+    - ../../../skills/frontier-arena
 
 stimuli:
   - name: reverse-linked-list-no-skill-trigger
@@ -36,6 +37,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: answered-coding-task
         type: output-matches
         config:
@@ -63,6 +65,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: extracted-email-fields-as-json
         type: output-matches
         config:
@@ -84,6 +87,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: explained-both-tcp-states
         type: output-matches
         config:
@@ -108,6 +112,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: wrote-pytest-valueerror-test
         type: output-matches
         config:
@@ -139,6 +144,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: converted-compose-yaml
         type: output-matches
         config:
@@ -168,6 +174,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: caught-distinct-and-precedence-bugs
         type: output-matches
         config:
@@ -197,6 +204,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: added-both-docstrings
         type: output-matches
         config:
@@ -225,6 +233,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: added-apt-gcc-install
         type: output-matches
         config:

@@ -32,3 +32,4 @@ suites:
       - cases/ship-and-verify/eval.yaml
       - cases/decision-research/eval.yaml
       - cases/mine-session-patterns/eval.yaml
+      - cases/frontier-arena/eval.yaml
