@@ -45,7 +45,7 @@ npm run ab:defaults
 npm run triggers:matrix
 ```
 
-Run the three-model regression matrix across all ten evals:
+Run the three-model regression matrix across all eleven evals:
 
 ```powershell
 npm run matrix

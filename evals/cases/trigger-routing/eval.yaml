@@ -18,6 +18,7 @@ agent_environment:
     - ../../../skills/blast-radius
     - ../../../skills/mine-session-patterns
     - ../../../skills/bro
+    - ../../../skills/frontier-arena
   files:
     - src: ../../fixtures/unslop/quickstart.md
       dest: docs/quickstart.md
@@ -58,6 +59,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: incident-email-quality
         type: program
         config:
@@ -86,6 +88,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: issue-reply-quality
         type: program
         config:
@@ -112,6 +115,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: doc-file-quality
         type: program
         config:
@@ -140,6 +144,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: commit-pr-quality
         type: program
         config:
@@ -168,6 +173,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: wireguard-staged-ops-quality
         type: program
         config:
@@ -196,6 +202,7 @@ stimuli:
             - blast-radius
             - mine-session-patterns
             - bro
+            - frontier-arena
       - name: postgres-staged-ops-quality
         type: program
         config:

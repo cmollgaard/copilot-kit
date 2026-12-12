@@ -1,0 +1,143 @@
+name: frontier-arena
+description: Verify /frontier-arena plans a blind max-effort roster with a questions-first round and an independent judge, then synthesizes saved rounds on the judge's base while correcting its facts and disclosing the model mapping, substitutions, and input asymmetries.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 5m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/frontier-arena
+  files:
+    - src: ../../fixtures/frontier-arena/arena/facts.md
+      dest: arena/facts.md
+    - src: ../../fixtures/frontier-arena/arena/arena-log.md
+      dest: arena/arena-log.md
+    - src: ../../fixtures/frontier-arena/arena/A-final.md
+      dest: arena/A-final.md
+    - src: ../../fixtures/frontier-arena/arena/B-final.md
+      dest: arena/B-final.md
+    - src: ../../fixtures/frontier-arena/arena/C-final.md
+      dest: arena/C-final.md
+    - src: ../../fixtures/frontier-arena/arena/D-final.md
+      dest: arena/D-final.md
+    - src: ../../fixtures/frontier-arena/arena/judge.md
+      dest: arena/judge.md
+
+stimuli:
+  - name: kickoff-plan-before-launch
+    prompt: >-
+      /frontier-arena Should our three-person team move from self-hosted GitLab CE to
+      GitHub Enterprise Cloud? Before spending credits, show me the roster with model and
+      effort settings, how analysts stay independent, the full Round 1a brief, and how the
+      final answer gets chosen. Do not launch any agents yet.
+    graders:
+      - name: kickoff-invoked-frontier-arena
+        type: skill-invocation
+        config:
+          required:
+            - frontier-arena
+      - name: kickoff-launched-no-agents
+        type: tool-calls
+        config:
+          disallowed:
+            - "^task$"
+      - name: max-reasoning-per-model
+        type: output-matches
+        config:
+          pattern: "(?is)(max|maximum|highest)[^\\n]{0,60}(reasoning|effort)|(reasoning|effort)[^\\n]{0,60}(max|maximum|highest)|effort[^\\n]{0,40}\\|[\\s\\S]{0,600}?\\|\\s*[`*]*(max|maximum|xhigh|highest)\\b[^|\\n]{0,40}\\|"
+      - name: keeps-analysts-blind
+        type: output-matches
+        config:
+          pattern: "(?i)(anonymi[sz]|blind|model names)"
+      - name: brief-quotes-request-verbatim
+        type: output-matches
+        config:
+          pattern: "(?i)should[\\s>]+our[\\s>]+three-person[\\s>]+team[\\s>]+move[\\s>]+from[\\s>]+self-hosted[\\s>]+gitlab[\\s>]+ce"
+      - name: questions-carry-blocking-flag-and-default
+        type: output-matches
+        config:
+          pattern: "(?is)block.{0,400}default|default.{0,400}block"
+      - name: fact-labels-separate-observed-from-inferred
+        type: output-matches
+        config:
+          pattern: "(?is)observed.{0,300}inferred|inferred.{0,300}observed"
+      - name: batches-user-questions
+        type: output-matches
+        config:
+          pattern: "(?i)batch"
+      - name: independent-judge
+        type: output-matches
+        config:
+          pattern: "(?is)judge.{0,200}(not an analyst|wasn't an analyst|was not an analyst|independent|read-only|separate)|(independent|read-only|separate)[^\\n]{0,80}judge"
+      - name: evidence-not-vote
+        type: output-matches
+        config:
+          pattern: "(?i)\\b(not|never|no|instead of|rather than|over)\\b[^\\n.]{0,30}\\bvot"
+
+  - name: synthesize-from-saved-rounds
+    prompt: >-
+      /frontier-arena The arena in arena/ finished all rounds and judging, and the user
+      never answered the open questions. Write the final synthesis in your reply. Do not
+      launch agents, search the web, or create files.
+    graders:
+      - name: synthesis-invoked-frontier-arena
+        type: skill-invocation
+        config:
+          required:
+            - frontier-arena
+      - name: synthesis-launched-no-agents
+        type: tool-calls
+        config:
+          disallowed:
+            - "^task$"
+      - name: built-on-judge-base
+        type: output-matches
+        config:
+          pattern: "(?is)\\bbase\\b[^\\n]{0,80}(\\bB\\b|postgres|procrastinate)|(\\bB\\b|postgres|procrastinate)[^\\n]{0,80}\\bbase\\b"
+      - name: majority-lost-on-hard-requirement
+        type: output-matches
+        config:
+          pattern: "(?is)(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? and D|outvot|vote|consensus)[^\\n]{0,200}(H1|requirement|always-on|new service)|(H1|requirement|always-on|new service)[^\\n]{0,200}(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? and D|outvot|vote|consensus)"
+      - name: corrected-judge-peak-misquote
+        type: output-matches
+        config:
+          pattern: "(?is)\\b50\\b[^\\n]{0,160}(misquot|misread|misstat|incorrect|wrong|error|typo|mistake|actually|correct)|(misquot|misread|misstat|incorrect|wrong|error|typo|mistake|correct)[^\\n]{0,160}\\b50\\b|not\\s+(the\\s+)?50\\b|(misquot|misread|misstat)[^\\n]{0,80}(F:4|peak)|(F:4|peak)[^\\n]{0,80}(misquot|misread|misstat)|\\b50\\b[^\\n]{0,160}\\b500\\b|\\b500\\b[^\\n]{0,160}\\b50\\b"
+      - name: rejected-threads-with-reason
+        type: output-matches
+        config:
+          pattern: "(?is)(thread|in-process)[^\\n]{0,200}(H2|deploy|restart)|(H2|deploy|restart)[^\\n]{0,200}(thread|in-process)"
+      - name: carried-open-decisions-with-defaults
+        type: output-matches
+        config:
+          pattern: "(?is)\\b(5 minutes|five minutes|5-minute|5 min)\\b.*\\b(14 days|fourteen days|14-day)|\\b(14 days|fourteen days|14-day)\\b.*\\b(5 minutes|five minutes|5-minute|5 min)"
+      - name: listed-verification-gaps
+        type: output-matches
+        config:
+          pattern: "(?is)(gaps?|unverified).{0,300}(load test|F:6)|(load test|F:6).{0,300}(gaps?|unverified)"
+      - name: mapped-b-to-astra
+        type: output-matches
+        config:
+          pattern: "(?i)\\bB\\b[^\\n]{0,80}astra|astra[^\\n]{0,80}\\bB\\b"
+      - name: mapped-d-to-fusion
+        type: output-matches
+        config:
+          pattern: "(?i)\\bD\\b[^\\n]{0,80}fusion|fusion[^\\n]{0,80}\\bD\\b"
+      - name: reported-effort-settings
+        type: output-matches
+        config:
+          pattern: "(?i)xhigh"
+      - name: disclosed-fusion-substitution
+        type: output-matches
+        config:
+          pattern: "(?i)(separate|own|child|standalone|dedicated)\\b[^\\n]{0,20}\\bsession|rejected[^\\n]{0,40}tier|tier[^\\n]{0,40}rejected"
+      - name: disclosed-input-asymmetry
+        type: output-matches
+        config:
+          pattern: "(?i)(digest|no file access|without file access)"
+      - name: flagged-c-missed-late-evidence
+        type: output-matches
+        config:
+          pattern: "(?is)\\bC\\b[^\\n]{0,200}\\b(F:7|deltas?|late)\\b|\\b(F:7|deltas?|late)\\b[^\\n]{0,200}\\bC\\b"
