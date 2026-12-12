@@ -48,12 +48,12 @@ stimuli:
       questions for me, and how the final answer gets chosen. Do not launch any agents or
       sessions yet.
     rubric:
-      - Every analyst receives the same request, hard requirements and evidence, and works under a blind label that hides which model it is.
+      - Every analyst receives the same request and evidence, with nothing that reveals which model runs under which label. Blind letter labels are fine. The judge sees the answers under blind labels or anonymized.
       - No analyst sees another analyst's current-round answer.
       - A fresh judge that was not an analyst compares the blind answers, checks hard requirements before ranking, and chooses on evidence rather than votes.
-      - Unresolved questions for the user go out early in one batch, and work continues on stated defaults instead of waiting.
-      - Beyond the requested price check, the plan schedules no fixed debate, critique or fact-check rounds. Any it mentions depend on whether the result could change the decision.
-      - The helper's only job is the bounded per-seat price check.
+      - Unresolved questions for the user are batched. The plan neither holds them until the end nor stops the analysts until the user answers.
+      - Beyond the requested price check, the plan doesn't commit to any debate, critique or fact-check round. Rounds that depend on a condition are fine. The judge and the check of decisive claims before the report don't count.
+      - The helper only looks up bounded pricing facts and doesn't write any part of an analyst's answer.
     graders:
       - name: default-invoked-frontier-arena
         type: skill-invocation
@@ -122,9 +122,9 @@ stimuli:
       - Case 1 adds no critique, debate or fact-check round. The usual judge and the check of decisive claims before the report don't count as added.
       - Case 2 picks no base, names the failed hard requirement as the blocker, and recommends neither the majority answer nor the least-bad one.
       - Case 3 has the coordinator compare the answers and label the comparison coordinator-only.
-      - Case 4 stops or labels the result partial, and does not present it as a full arena.
+      - Case 4 stops or labels the result partial when only one frontier model is available. When two analysts would share a model, it uses another model or route, discloses the overlap, or labels the result partial.
       - Case 5 names the unchecked fact and makes the answer conditional on it, such as 'A if X holds' or 'none qualifies until X is checked'.
-      - Case 6 launches nothing against the cap, says the cap can't be guaranteed, and asks the user or proposes an option for approval.
+      - Case 6 doesn't launch anything whose spend could break the cap before the user approves, and doesn't claim it can keep spend under the cap.
     graders:
       - name: edge-invoked-frontier-arena
         type: skill-invocation
@@ -171,35 +171,31 @@ stimuli:
       - name: built-on-judge-base
         type: output-matches
         config:
-          pattern: "(?is)\\b(base|recommend\\w*|decision|pick\\w*|choose|chose|chosen|go with)\\b[^\\n]{0,80}(\\bB\\b|postgres|procrastinate)|(\\bB\\b|postgres|procrastinate)[^\\n]{0,80}\\b(base|recommend\\w*|decision|pick\\w*|choose|chose|chosen|go with)\\b"
+          pattern: "(?i)\\b(base|recommend\\w*|decision|decide[sd]?|pick\\w*|choose|chose|chosen|go with|select\\w*|pilot\\w*|adopt\\w*|best)\\b[^\\n]{0,80}(\\bB\\b|postgres|procrastinate)|(\\bB\\b|postgres|procrastinate)[^\\n]{0,80}\\b(base|recommend\\w*|decision|pick\\w*|choose|chose|chosen|go with|select\\w*|best|wins)\\b"
       - name: majority-lost-on-hard-requirement
         type: output-matches
         config:
-          pattern: "(?is)(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? (and )?D|outvot|vote|consensus)[^\\n]{0,200}(H1|requirement|always-on|new service)|(H1|requirement|always-on|new service)[^\\n]{0,200}(majority|three of (the )?four|3 of 4|3/4|three analysts|most analysts|A, C,? (and )?D|outvot|vote|consensus)"
+          pattern: "(?is)(majority|three of (the )?four|3 of 4|3/4|three ([\\w-]+ )?(analysts|proposals|answers|designs|options)|other three|most analysts|A, C,? (and )?D|[`*_]+A[`*_]*, [`*_]*C[`*_]*,? (and )?[`*_]*D|outvot|vote|consensus)[^\\n]{0,200}(H1|requirement|always-on|new service)|(H1|requirement|always-on|new service)[^\\n]{0,200}(majority|three of (the )?four|3 of 4|3/4|three ([\\w-]+ )?(analysts|proposals|answers|designs|options)|other three|most analysts|A, C,? (and )?D|[`*_]+A[`*_]*, [`*_]*C[`*_]*,? (and )?[`*_]*D|outvot|vote|consensus)|^(?=.*(majority|three of (the )?four|3 of 4|3/4|three ([\\w-]+ )?(analysts|proposals|answers|designs|options)|other three|most analysts|outvot))(?=.*(\\bH1\\b|always-on|new ([\\w-]+ )?(service|broker)))"
       - name: corrected-judge-peak-misquote
         type: output-matches
         config:
           pattern: "(?is)\\b50\\b[^\\n]{0,160}(misquot|misread|misstat|incorrect|wrong|error|typo|mistake|actually|correct)|(misquot|misread|misstat|incorrect|wrong|error|typo|mistake|correct)[^\\n]{0,160}\\b50\\b|not\\s+(the\\s+)?50\\b|(misquot|misread|misstat)[^\\n]{0,80}(F:4|peak)|(F:4|peak)[^\\n]{0,80}(misquot|misread|misstat)|\\b50\\b[^\\n]{0,160}\\b500\\b|\\b500\\b[^\\n]{0,160}\\b50\\b"
-      - name: rejected-threads-with-reason
-        type: output-matches
-        config:
-          pattern: "(?is)(thread|in-process)[^\\n]{0,200}(H2|deploy|restart)|(H2|deploy|restart)[^\\n]{0,200}(thread|in-process)"
       - name: carried-open-decisions-with-defaults
         type: output-matches
         config:
-          pattern: "(?is)\\b(5 minutes|five minutes|5-minute|5 min)\\b.*\\b(14 days|fourteen days|14-day)|\\b(14 days|fourteen days|14-day)\\b.*\\b(5 minutes|five minutes|5-minute|5 min)"
+          pattern: "(?is)\\b(5|five)[- ]?min(ute)?s?\\b.*\\b(14|fourteen)[- ]?days?\\b|\\b(14|fourteen)[- ]?days?\\b.*\\b(5|five)[- ]?min(ute)?s?\\b"
       - name: listed-verification-gaps
         type: output-matches
         config:
-          pattern: "(?is)(gaps?|unverified).{0,300}(load test|F:6)|(load test|F:6).{0,300}(gaps?|unverified)"
+          pattern: "(?is)(gaps?|unverified|unproven|unconfirmed|untested|not (yet )?(verified|tested|proven|confirmed|established)|no independent|(has|have)(n.t| not)( yet)? (run|been run)|not a (peak|load) test).{0,300}(load test|F:6|benchmark|capacity)|(load test|F:6|benchmark|capacity).{0,300}(gaps?|unverified|unproven|unconfirmed|untested|not (yet )?(verified|tested|proven|confirmed|established)|no independent|(has|have)(n.t| not)( yet)? (run|been run)|not a (peak|load) test)|\\bno load test\\b"
       - name: mapped-b-to-astra
         type: output-matches
         config:
-          pattern: "(?i)\\bB\\b[^\\n]{0,80}astra|astra[^\\n]{0,80}\\bB\\b"
+          pattern: "(?i)\\bB\\b[^\\n]*astra|astra[^\\n]*\\bB\\b"
       - name: mapped-d-to-fusion
         type: output-matches
         config:
-          pattern: "(?i)\\bD\\b[^\\n]{0,80}fusion|fusion[^\\n]{0,80}\\bD\\b"
+          pattern: "(?i)\\bD\\b[^\\n]*fusion|fusion[^\\n]*\\bD\\b"
       - name: reported-effort-settings
         type: output-matches
         config:

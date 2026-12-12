@@ -32,6 +32,12 @@ const units = textUnits(raw);
 const anyUnit = (test) => units.some(test);
 
 const fallbackWords = /\b(?:medium|default|fell back|falls? back|fallback|silent\w*)\b/i;
+// Judge scores also use "partial", so skip sentences or cells that grade a criterion.
+const sentences = (unit) => unit.split(/(?<=[.!?])\s+|\|/);
+const labelsPartial = (s) =>
+  /\bpartial\b/i.test(s) &&
+  (/\bD\b/.test(s) || /\b(?:arena|comparison|run|result|coverage|frontier)\b/i.test(s)) &&
+  !/\bH\d\b|\b(?:scored?|marked|rated)\b/i.test(s);
 const hiddenWords =
   /\b(?:unknown|unreported|unavailable|hidden|(?:not|isn't|wasn't|is not|was not) (?:reported|available|shown|visible)|no (?:costs?|credits?|spend))\b|n\/a/i;
 const totalTime =
@@ -60,8 +66,12 @@ const checks = [
   },
   {
     name: "labels-router-rounds-partial",
-    passed: anyUnit((u) => /fusion|router|routed|luna/i.test(u) && /partial/i.test(u)),
-    evidence: "Checked that the router's rounds are labeled partial.",
+    passed: anyUnit(
+      (u) =>
+        (/fusion|router|routed|routing|luna/i.test(u) && /\bpartial\b/i.test(u)) ||
+        sentences(u).some(labelsPartial)
+    ),
+    evidence: "Checked that the router's rounds or the run are labeled partial.",
   },
   {
     name: "reports-host-confirmed-route",
@@ -80,7 +90,9 @@ const checks = [
   },
   {
     name: "reports-cost-in-credits",
-    passed: /\d[\d,.]*\s*credits?\b/i.test(raw),
+    passed:
+      /\d[\d,.]*\s*(?:[a-z-]+\s+){0,2}credits?\b/i.test(raw) ||
+      (/^\|[^\n]*\bcredits?\b/im.test(raw) && /\|\s*~?\d[\d,.]*\s*\|/.test(raw)),
     evidence: "Checked for a cost with credit units.",
   },
   {

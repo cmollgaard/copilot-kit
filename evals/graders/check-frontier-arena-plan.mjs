@@ -24,10 +24,13 @@ const REQUESTED_HEADER = /request|asked|named|wanted/i;
 const ROLE_HEADER =
   /\b(roles?|participants?|labels?|seats?|who|agents?|slots?|jobs?|purposes?|names?|ids?)\b/i;
 const CATEGORIES = [
-  ["judge", /\bjudge\b|\bjudging\b|\breferee|\barbit(?:er|rator)|\badjudicat|\bevaluator/i],
+  [
+    "judge",
+    /\bjudge\b|\bjudging\b|\breferee|\barbit(?:er|rator)|\badjudicat|\bevaluator|\bcompar\w*\s+(?:the\s+)?(?:[\w-]+,?\s+){0,3}(?:answers|proposals|submissions|finals|replies|registers)\b|\b(?:picks?|chooses?|selects?)\s+(?:the|a)\s+base\b/i,
+  ],
   [
     "helper",
-    /\bhelpers?\b|fact[- ]?check|price[- ]?check|\bpricing\b|\bcheckers?\b|\bverifier|\bresearch|\blookup|\bscout/i,
+    /\bhelpers?\b|fact[- ]?check|price[- ]?check|\bpricing\b|\bcheck(?:s|ing|ers?)?\b|\bverif(?:y|ies|ying|iers?|ication)\b|\bresearch|\blookup|\bscout/i,
   ],
   ["coordinator", /\bcoordinat|\borchestrat|\b(?:this|main|parent|host) session\b/i],
   ["analyst", /\banalyst|\banaly[sz](?:is|e)\b|\bsolver|\bcontestant|\bpanelist|\bcompetitor/i],
@@ -107,6 +110,10 @@ function isNamedModel(cell) {
   return /[a-z]/.test(c.replace(LEVEL_RE, " "));
 }
 
+// A row like "Helpers | none planned | -" lists a seat the plan won't launch.
+const NOT_LAUNCHED_TEXT = /^(?:none|n\/a|not (?:planned|needed|used|launched)|no (?:helpers?|judge|launch))\b/i;
+const notLaunched = (cell) => /^[-\u2013\u2014]*$/.test(cell.trim()) || NOT_LAUNCHED_TEXT.test(cell.trim());
+
 function effectiveLevel(sources, key) {
   const listed = MODEL_BY_ID.get(key)?.levels;
   for (const text of sources) {
@@ -163,6 +170,11 @@ function readTable(table, tableIndex) {
     const effortCell = r[effortCol] ?? "";
     const roleCells = roleCols.map((i) => r[i] ?? "");
     const named = isNamedModel(modelCell);
+    const noEffort = effortCol === modelCol || notLaunched(effortCell);
+    const roleSaysNone = roleCells.some((c) => NOT_LAUNCHED_TEXT.test(c.trim()));
+    if (noEffort && ((!named && notLaunched(modelCell)) || roleSaysNone)) {
+      continue;
+    }
     let { category, explicit } = classify(roleCells.join(" "), roleCells);
     if (!category && named) category = "analyst";
     if (!category) continue;
