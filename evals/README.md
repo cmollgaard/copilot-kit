@@ -45,7 +45,7 @@ npm run ab:defaults
 npm run triggers:matrix
 ```
 
-Run the three-model regression matrix across all eleven evals:
+Run the regression matrix across all eleven evals on Opus, Astra, Neon and Fusion:
 
 ```powershell
 npm run matrix
