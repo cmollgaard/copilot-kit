@@ -9,7 +9,7 @@ This repository includes skills copied or adapted from third-party open-source w
 - License: MIT
 - Affected files in this repository:
   - `skills/bro/SKILL.md`: copied from `pstack/skills/bro/SKILL.md`.
-  - `skills/blast-radius/SKILL.md`: adapted from `pstack/skills/blast-radius/SKILL.md` to remove references to uninstalled companion skills and point wide reviews to `multi-perspective-review`.
+  - `skills/blast-radius/SKILL.md`: adapted from `pstack/skills/blast-radius/SKILL.md` by restructuring it into rules and a hand-back contract, removing method hints and references to uninstalled companion skills, and pointing wide reviews to `multi-perspective-review`.
   - `skills/unslop/SKILL.md`: adapted from `pstack/skills/unslop/SKILL.md` and `pstack/skills/technical-writing/SKILL.md`, condensed into a single skill and extended with audience-first communication rules.
 
 ```text

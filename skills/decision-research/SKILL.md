@@ -6,15 +6,15 @@ disable-model-invocation: true
 
 # Decision research
 
-Run multi-turn research without dropping hard constraints, trusting single hits, or reinventing existing tools.
+Run multi-turn research without dropping hard constraints, trusting single hits, or rebuilding what already exists.
 
 ## Steps
 
-1. **Keep a constraint ledger.** Track hard requirements, non-goals, and settled decisions across turns, and include the active ledger in your chat synthesis before recommending or drafting anything.
-2. **Check existing options first.** Before proposing custom builds or workarounds, check whether a maintained package, standard, or off-the-shelf option already fits.
-3. **Corroborate leads.** Treat a single search hit, forum post, or email snippet as a lead rather than proof. Verify factual and price claims against current primary sources.
-4. **Compare by cost, risk, and reversibility.** Rank options against the constraint ledger, separating verified facts from estimates.
-5. **Persist only after confirmation.** Present the constraint ledger, corroborated findings, and ranked options in chat first. Even when a prompt asks to write an ADR or decision doc, hold off on writing the file whenever research contradicts the requested direction or leaves key claims unverified; save the file only after the user confirms the direction.
+1. **Keep a constraint ledger.** Track hard requirements, non-goals, and settled decisions across turns. Show the active ledger in chat whenever you recommend or draft.
+2. **Check existing options first.** Look for a maintained package, standard, or off-the-shelf option before proposing a custom build or workaround.
+3. **Corroborate leads.** A single search hit, forum post, or email snippet is a lead, not proof. Verify facts and prices against current primary sources.
+4. **Compare by cost, risk, and reversibility.** Rank options against the ledger, and keep verified facts apart from estimates.
+5. **Save only after confirmation.** Present the ledger, findings, and ranked options in chat first. A request for a decision file counts as confirmation only when the research supports its direction and its key claims are verified. Otherwise, write the file after the user confirms.
 
 ## Done when
 

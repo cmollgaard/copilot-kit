@@ -6,21 +6,20 @@ disable-model-invocation: true
 
 # Mine session patterns
 
-Analyze recent human steering across coding clients and distill only non-default instructions and reusable skills calibrated for frontier models such as Opus, Astra, and Neon.
+Analyze recent human steering across coding clients and keep only the instructions and skills that change what a frontier model does by default.
 
 ## Steps
 
-1. **Audit existing customizations and plugins first.** Inspect `~/.copilot/skills/`, `~/.copilot/instructions/`, `~/.copilot/copilot-instructions.md`, `~/.copilot/installed-plugins/`, `~/.copilot/skill-sources/`, VS Code user prompts and `chat.plugins.marketplaces`, and active repo `.github/skills/` and `.github/instructions/`. Skip anything already covered well and note repo skills or plugin candidates worth promoting.
-2. **Inventory session sources.** Locate available histories across VS Code chat sessions, Copilot CLI `session-state` and command history, GitHub Copilot App sessions, and `session_store_sql`.
-3. **Extract human-only messages out of context.** Write a temporary script in the OS temp folder rather than reading raw logs into context. Start with the last 60 to 90 days and widen only if sparse. Keep human user turns only; strip subagent prompts, system wrappers, automated kickoffs, and long pasted logs or diffs. Deduplicate overlapping local and cloud sessions, and bound oversized repos via stratified sampling.
-4. **Shard analysis across parallel read-only subagents.** Split the extracted corpus by client, repo cluster, or time slice into bounded chunks so no context window overflows. Have each subagent return only recurring user corrections, workflow habits, and unmet preferences with frequency counts and short quotes. Delete all temporary extraction files once summaries return.
-5. **Apply the frontier pruning bar and assign ownership.** Cut every instruction frontier models already follow by default, generalize away one-off incident details, and strip proprietary or sensitive data from reusable skills. Do not add a global instruction telling the agent to invoke an already-installed skill unless it fails to trigger. Route surviving items to one home with zero duplication:
-   - Standing global instructions for personal non-default habits and unknowable machine or org defaults.
-   - Personal skills for individual multi-step workflows, defaulting to `disable-model-invocation: true` unless forgetting an automatic trigger risks damage.
-   - Plugin marketplace candidates for team-reusable workflows that belong upstream rather than as local copies.
-   - Plugin cleanup candidates where installed plugins overlap, add noisy always-on descriptions, or duplicate frontier defaults.
-6. **Confirm before drafting and writing.** Present the ranked shortlist with distinct-session counts, target home, and recommended invocation mode (`disable-model-invocation: true` versus auto-invoked) for any proposed skill, then wait for selection. Draft minimal files with checkable `Done when` criteria, run one subtraction and deduplication pass across the full set, write files only on explicit approval, and verify client discovery afterward.
+1. **Audit what exists.** Inspect `~/.copilot/skills/`, `~/.copilot/instructions/`, `~/.copilot/copilot-instructions.md`, `~/.copilot/installed-plugins/`, `~/.copilot/skill-sources/`, VS Code user prompts and `chat.plugins.marketplaces`, and the active repo's `.github/skills/` and `.github/instructions/`. Note what is already covered and which repo skills or plugins are worth promoting.
+2. **Extract human turns out of context.** Cover the available histories in VS Code chat sessions, Copilot CLI `session-state` and command history, GitHub Copilot App sessions, and `session_store_sql`. Use a temporary script in the OS temp folder instead of reading raw logs into context. Keep human turns only, and drop subagent prompts, system wrappers, automated kickoffs, and pasted logs or diffs.
+3. **Analyze in parallel shards.** Split the corpus so no context window overflows. Have read-only subagents return recurring corrections, habits, and unmet preferences with distinct-session counts and short quotes. Delete the temporary files when the summaries return.
+4. **Prune and route.** Cut anything frontier models already do by default, generalize one-off incidents, and strip proprietary or sensitive data from reusable skills. Never add a global instruction to invoke an installed skill unless that skill fails to trigger. Route each survivor to exactly one home:
+   - Global instructions for non-default personal habits and machine or org defaults a model can't know.
+   - Personal skills for individual multi-step workflows, with `disable-model-invocation: true` unless a missed automatic trigger risks damage.
+   - Plugin marketplace candidates for team-reusable workflows.
+   - Plugin cleanup for installed plugins that overlap, add noisy always-on descriptions, or duplicate frontier defaults.
+5. **Confirm, then write.** Present the ranked shortlist with distinct-session counts, target home, and invocation mode for each proposed skill, and wait for selection. Write files only on explicit approval, give each skill checkable `Done when` criteria, then verify that the active clients discover them.
 
 ## Done when
 
-Temporary files are deleted, the shortlist or final drafts contain zero frontier no-ops or cross-file duplicates, plugin overlap is accounted for, and any written files are verified for discovery across the active clients.
+Temporary files are deleted, the shortlist and written files have no frontier no-ops or cross-file duplicates, plugin overlap is accounted for, and written files are discoverable in the active clients.

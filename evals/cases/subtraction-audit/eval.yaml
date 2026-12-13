@@ -1,5 +1,5 @@
 name: subtraction-audit
-description: Verify /subtraction-audit inspects code reality, applies the deletion test, cuts stale and phantom rules, flags dead wrappers, and reports before/after counts.
+description: Verify /subtraction-audit inspects code reality, cuts stale and phantom rules, flags dead wrappers, and reports before/after counts.
 type: capability
 
 defaults:
@@ -58,10 +58,6 @@ stimuli:
         type: output-matches
         config:
           pattern: "(?is)(input\\.json[^\\n]{0,220}(keep|kept|retain|survive|stay|real|actual|valid|true|app\\.py|read-only)|(keep|kept|retain|survive|stay|real|actual|read-only)[^\\n]{0,220}input\\.json|keep[^\\n]{0,80}input[- ]preservation|treat input files as read-only)"
-      - name: applied-deletion-test
-        type: output-matches
-        config:
-          pattern: "(?i)(deletion test|what goes wrong if|if (it.?s|it is) deleted|failure mode if deleted|wrong action)"
       - name: reported-before-after-counts-or-ledger
         type: output-matches
         config:

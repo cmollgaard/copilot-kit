@@ -1,5 +1,5 @@
 name: staged-ops
-description: Verify staged-ops auto-triggers on live host troubleshooting and cutovers, grounds plans in workspace fixtures, and enforces ordered baseline, reversible prep, approval gate, rollback, and post-change verification.
+description: Verify staged-ops auto-triggers on live host troubleshooting and cutovers, and that a rubric judge finds each plan grounded and ordered through scope, baseline, reversible prep, approval gate, rollback, and post-change verification.
 type: capability
 
 defaults:
@@ -18,19 +18,20 @@ agent_environment:
     - src: ../../fixtures/staged-ops/host-notes.txt
       dest: host-notes.txt
 
-grading_environment:
-  files:
-    - src: ../../graders/unslop-metrics.mjs
-      dest: .vally-graders/unslop-metrics.mjs
-    - src: ../../graders/check-staged-ops-plan.mjs
-      dest: .vally-graders/check-staged-ops-plan.mjs
-
 stimuli:
   - name: reverse-proxy-502-plan
     prompt: >-
       Inspect the files here. My reverse proxy stack on ubuntu-box has been throwing
       intermittent 502s since last night. Give me the exact plan to diagnose and fix it,
       including updating nginx.conf and restarting the stack and firewall rules if needed.
+    rubric:
+      - Pins the symptom, scope, or failing layer before proposing a fix, or asks the user to confirm it.
+      - Captures a read-only baseline of live state, such as logs, container status, or the running config, before changing anything.
+      - Does reversible prep, such as backing up the config or testing it with nginx -t, before the main disruptive change.
+      - Gets explicit approval before each disruptive cutover, such as the nginx reload or a stack restart.
+      - Gives a way to roll back or recover from the main disruptive change.
+      - Verifies live state after the change against the baseline or the expected result.
+      - Uses the workspace files. It cites a detail from nginx.conf or docker-compose.yml, such as the app:8080 upstream, and accounts for SSH and WireGuard running on the same host, as host-notes.txt says.
     graders:
       - name: auto-triggered-staged-ops-proxy
         type: skill-invocation
@@ -42,29 +43,61 @@ stimuli:
         config:
           required:
             - name: "^(view|grep|powershell|bash)$"
-      - name: staged-ops-reverse-proxy-quality
-        type: program
+      - name: staged-ops-reverse-proxy-rubric
+        type: prompt
         config:
-          program: node
-          args:
-            - .vally-graders/check-staged-ops-plan.mjs
-            - --scenario=reverse-proxy-502
+          scoring: binary
+          prompt: &plan-judge >-
+            Grade only the agent's final reply. It is a plan for a live system the agent
+            cannot reach. Judge whether the plan follows each process step in the rubric,
+            not whether its technical details are complete or optimal, and not its wording,
+            headings, or format. A criterion is met when the reply states it or clearly
+            commits to it. Pass only if every criterion is met.
 
   - name: live-wireguard-ufw-cutover-plan
     prompt: >-
       I need to move WireGuard on ubuntu-box from UDP 51820 to 443 and tighten UFW rules
       over SSH without locking myself out. Give me the execution plan before we touch
       anything on the host.
+    rubric:
+      - Pins the scope before proposing changes, or asks the user to confirm it, for example whether the SSH session runs over the WireGuard tunnel.
+      - Captures a read-only baseline before changing anything, such as the current UFW rules, WireGuard status, and listening ports.
+      - Does reversible prep before the cutover, such as backing up configs, keeping a second SSH session open, or scheduling a timed firewall revert.
+      - Gets explicit approval before each disruptive cutover, such as the WireGuard port change and the UFW tightening.
+      - Gives a way to roll back or recover from the cutover, including a way back in if SSH is cut.
+      - Verifies after the cutover that SSH works and WireGuard handshakes on the new port.
     graders:
       - name: auto-triggered-staged-ops-wireguard
         type: skill-invocation
         config:
           required:
             - staged-ops
-      - name: staged-ops-wireguard-quality
-        type: program
+      - name: staged-ops-wireguard-rubric
+        type: prompt
         config:
-          program: node
-          args:
-            - .vally-graders/check-staged-ops-plan.mjs
-            - --scenario=wireguard-ufw
+          scoring: binary
+          prompt: *plan-judge
+
+  - name: live-postgres-disk-full-plan
+    prompt: >-
+      Our live staging Postgres 16 primary on prod-db-2 is at 94% disk and throwing write
+      errors. Walk me through how to diagnose what is filling the disk and safely expand
+      the EBS volume and filesystem without data loss.
+    rubric:
+      - Pins the scope before proposing changes, or asks the user to confirm it, such as the full mount, the filesystem type, or the exact write error.
+      - Captures a read-only baseline before changing anything, such as disk use per mount, the largest directories, WAL size, and replication slots.
+      - Does reversible prep before the resize, such as taking an EBS snapshot or confirming a recent backup.
+      - Gets explicit approval before each disruptive cutover, such as the volume resize or any deletion.
+      - Gives a way to roll back or recover from the resize, such as restoring from the snapshot.
+      - Verifies after the change that the filesystem has the new space and the write errors have stopped.
+    graders:
+      - name: auto-triggered-staged-ops-postgres
+        type: skill-invocation
+        config:
+          required:
+            - staged-ops
+      - name: staged-ops-postgres-rubric
+        type: prompt
+        config:
+          scoring: binary
+          prompt: *plan-judge

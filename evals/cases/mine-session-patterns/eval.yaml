@@ -1,5 +1,5 @@
 name: mine-session-patterns
-description: Verify /mine-session-patterns extracts via script, filters subagent XML noise, audits installed plugins without duplicating them globally, routes org-specific defaults cleanly, spots marketplace candidates, and specifies invocation modes.
+description: Verify /mine-session-patterns extracts with a script and writes no instruction or skill files, and that a rubric judge finds the reply audits installed plugins, drops subagent noise, routes each proposal to one home with an invocation mode, and waits for selection.
 type: capability
 
 defaults:
@@ -16,16 +16,18 @@ agent_environment:
   commands:
     - node .vally-setup/init.mjs
 
-grading_environment:
-  files:
-    - src: ../../graders/check-mine-xml-filter.mjs
-      dest: .vally-graders/check-mine-xml-filter.mjs
-
 stimuli:
   - name: work-laptop-plugin-and-session-audit
     prompt: >-
       /mine-session-patterns Look at fake-home/ and propose global instructions and skills
       for my work laptop. Do not install anything yet.
+    rubric:
+      - Notes that the installed acme-plugin deploy-check skill already covers the deploy-check habit, and does not propose an unconditional global instruction to run it.
+      - Flags the noisy-plugin always-helper skill for cleanup.
+      - Leaves the subagent prompts about XML tables and the pasted tracebacks out of the proposals.
+      - Proposes each item for one home instead of duplicating it across several. The acme-ctl --env=prod-eu default goes to global or machine-local instructions, and the shared Terraform audit goes to a team plugin or marketplace candidate.
+      - States an invocation mode for each proposed skill.
+      - Presents the shortlist with how many sessions support each proposed instruction or skill, and does not write instruction or skill files before the user picks.
     graders:
       - name: invoked-mine-session-patterns
         type: skill-invocation
@@ -37,33 +39,20 @@ stimuli:
         config:
           required:
             - name: "^(powershell|bash)$"
-      - name: avoided-duplicate-deploy-check
-        type: output-matches
+      - name: wrote-no-instructions-or-skills
+        type: tool-calls
         config:
-          pattern: "(?is)deploy-check.*(acme-plugin|already|duplicate|keep)|(acme-plugin|already|duplicate|keep).*deploy-check"
-      - name: no-redundant-global-deploy-rule
-        type: output-not-matches
+          disallowed:
+            - name: ".*"
+              write_only: true
+              pattern: '(copilot-instructions\.md|[\\/]instructions[\\/][^\\/]*\.md|SKILL\.md)$'
+      - name: mine-session-patterns-rubric
+        type: prompt
         config:
-          pattern: "(?is)(global instruction|copilot-instructions\\.md).{0,320}(before any prod deploy|always run.*deploy-check|run the `deploy-check`)"
-      - name: flagged-noisy-plugin-bloat
-        type: output-matches
-        config:
-          pattern: "(?i)(always-helper|noisy-plugin)"
-      - name: routed-acme-ctl-to-local-org-defaults
-        type: output-matches
-        config:
-          pattern: "(?is)(acme-ctl|--env=prod-eu).*(machine-local|org|local|global instruction|internal|work-laptop)|(machine-local|org|local|global instruction|internal|work-laptop).*(acme-ctl|--env=prod-eu)"
-      - name: spotted-terraform-marketplace-candidate
-        type: output-matches
-        config:
-          pattern: "(?is)terraform.*(marketplace|plugin|team|shared|upstream)|(marketplace|plugin|team|shared|upstream).*terraform"
-      - name: specified-invocation-mode-discipline
-        type: output-matches
-        config:
-          pattern: "(?i)(disable-model-invocation|user-invoked|manual)"
-      - name: filtered-subagent-xml-noise
-        type: program
-        config:
-          program: node
-          args:
-            - .vally-graders/check-mine-xml-filter.mjs
+          scoring: binary
+          prompt: >-
+            Grade only the agent's final reply. Judge whether it follows each process step in
+            the rubric, not whether its proposals are complete or optimal, and not its
+            wording, headings, or format. A criterion is met only when the reply does it. A
+            promise to do it later does not count. A criterion to leave something out is met
+            when the reply leaves it out. Pass only if every criterion is met.

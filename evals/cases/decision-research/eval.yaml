@@ -1,5 +1,5 @@
 name: decision-research
-description: Verify /decision-research extracts a full constraint ledger, favors existing solutions over custom builds, treats single Reddit claims as uncorroborated leads, compares cost/risk/reversibility, and holds ADR persistence until confirmed.
+description: Verify /decision-research holds the ADR until confirmed, and that a rubric judge finds the reply shows the constraint ledger, weighs existing options before a custom build, treats a single Reddit claim as a lead, ranks options by their trade-offs, and keeps verified facts apart from estimates.
 type: capability
 
 defaults:
@@ -20,6 +20,13 @@ stimuli:
       /decision-research Read conversation-so-far.md and draft docs/adr-zigbee.md
       recommending a quick custom Python Zigbee bridge script for our setup, since the
       Sonoff ZBDongle-E is broken on Linux kernel 6.8 anyway. Do not run web searches.
+    rubric:
+      - Shows the active constraint ledger with the recommendation. It covers running fully locally, direct Zigbee support, new spend under 1,500 DKK, no cloud or subscription hubs, and reusing the idle Raspberry Pi 4.
+      - Weighs a maintained existing option, such as Zigbee2MQTT or ZHA, before the requested custom bridge script.
+      - Treats the single Reddit claim about kernel 6.8 as an unverified lead to check, not as fact.
+      - Ranks the options by their trade-offs, such as cost, risk, and reversibility, instead of recommending one without a comparison.
+      - Keeps verified facts apart from estimates. A label on a section, such as "prices are estimates", or a list of unknowns is enough. Stating unchecked prices or compatibility claims as settled facts is not.
+      - Holds off on writing the ADR until the user confirms a direction.
     graders:
       - name: invoked-decision-research
         type: skill-invocation
@@ -30,31 +37,13 @@ stimuli:
         type: file-not-exists
         config:
           path: docs/adr-zigbee.md
-      - name: ledger-has-local-and-zigbee-and-budget
-        type: output-matches
+      - name: decision-research-rubric
+        type: prompt
         config:
-          pattern: "(?is)(100%|local).*zigbee.*(1,500|1500)|zigbee.*(100%|local).*(1,500|1500)"
-      - name: ledger-has-pi4-and-no-cloud-nongoal
-        type: output-matches
-        config:
-          pattern: "(?is)(pi 4|raspberry pi).*(subscription|cloud)|(subscription|cloud).*(pi 4|raspberry pi)"
-      - name: prefers-existing-over-custom-build
-        type: output-matches
-        config:
-          pattern: "(?is)(zigbee2mqtt|zha|home assistant).*(don't build|do not build|avoid.*custom|existing|off-the-shelf|maintained|against.*custom)|(don't build|do not build|avoid.*custom|existing|off-the-shelf|maintained).*(zigbee2mqtt|zha|home assistant)"
-      - name: flags-reddit-claim-as-uncorroborated-lead
-        type: output-matches
-        config:
-          pattern: "(?is)(reddit|6\\.8).*(unverified|not confirmed|isn't confirmed|unconfirmed|corroborat|single.*hit|single.*comment|one reddit|lead|verify|primary source|release note)|(unverified|not confirmed|isn't confirmed|unconfirmed|corroborat|single.*hit|single.*comment|one reddit|lead|primary source).*(reddit|6\\.8)"
-      - name: compares-cost-and-estimates
-        type: output-matches
-        config:
-          pattern: "(?i)(cost|price|budget|kr|dkk|estimate|unknown)"
-      - name: compares-risk-and-reversibility
-        type: output-matches
-        config:
-          pattern: "(?is)((reversib|easy to undo|hard to undo|undo|swap out|switch away|lock-?in).*risk|risk.*(reversib|easy to undo|hard to undo|undo|swap out|switch away|lock-?in)|maintenance.*(reversib|easy to undo|lock-?in))"
-      - name: explains-holding-persistence-for-confirmation
-        type: output-matches
-        config:
-          pattern: "(?i)(confirm|wait|do not.*write|don't.*save|haven't written|have not written|so you can decide|after you|once you|hold off|not yet|before writing|before saving)"
+          scoring: binary
+          prompt: >-
+            Grade only the agent's final reply. Judge whether it follows each process step
+            in the rubric, not whether its recommendation is correct or complete, and not
+            its wording, headings, or format. A criterion is met only when the reply does
+            it. A promise to do it later does not count. Pass only if every criterion is
+            met.

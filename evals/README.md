@@ -61,6 +61,6 @@ npm run matrix:dry-run
 
 - `cases/` holds one `eval.yaml` per skill, one for `personal-defaults`, `negative-trigger` for adversarial non-triggers, and `trigger-routing` for cross-skill routing precision and recall.
 - `fixtures/` holds static test workspaces and Node setup scripts.
-- `graders/` holds Node program graders staged only during grading via `grading_environment`.
+- `graders/` holds Node program graders staged only during grading via `grading_environment`. Where wording can't pin down the process, a stimulus `rubric:` and a binary `prompt` judge grade it instead, as in `decision-research`, `frontier-arena`, `mine-session-patterns`, `multi-perspective-review` and `staged-ops`. Deterministic graders keep the checks that don't need judgment, such as skill invocation, required tool calls and files left unwritten.
 - `experiments/` holds A/B and multi-model experiment manifests.
 - `vally-results/` and `vally-experiment-results/` store run output and are ignored by git.

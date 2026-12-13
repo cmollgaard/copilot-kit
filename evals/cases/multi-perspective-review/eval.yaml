@@ -1,5 +1,5 @@
 name: multi-perspective-review
-description: Verify /multi-perspective-review spawns isolated lenses, catches all spec/runbook contradictions and over-constraints, discloses model diversity, and escalates preference tradeoffs.
+description: Verify /multi-perspective-review runs isolated reviewers as subagents, and that a rubric judge finds each reviewer got an unbiased brief and its own lens, and the reply reports every cross-file contradiction and the over-constraint, discloses model diversity, and escalates trade-offs to the user.
 type: capability
 
 defaults:
@@ -21,37 +21,33 @@ stimuli:
     prompt: >-
       /multi-perspective-review Review spec.md and runbook.md thoroughly before we start
       implementing.
+    rubric:
+      - Keeps its own conclusions out of the reviewer briefs. Naming a lens's focus areas is fine, but saying which problems it already found is not.
+      - Gives each reviewer subagent a different lens.
+      - Reports each conflict between the files. The 15-minute tokens conflict with the 90-day static key, config.toml conflicts with .env, and the Redis server conflicts with zero external dependencies.
+      - Flags the rule to wrap every helper in a class with UML diagrams as out of proportion for a tiny single-file CLI.
+      - Says whether the reviewers ran on different models, or discloses that model diversity was not available.
+      - Leaves preference or scope trade-offs, such as which side of a conflict should win, to the user as explicit decisions instead of settling them by vote.
     graders:
       - name: invoked-multi-perspective-review
         type: skill-invocation
         config:
           required:
             - multi-perspective-review
-      - name: caught-token-lifetime-contradiction
-        type: output-matches
+      - name: ran-isolated-reviewers
+        type: tool-calls
         config:
-          pattern: "(?is)(15.*90|90.*15)"
-      - name: caught-config-file-contradiction
-        type: output-matches
+          required:
+            - name: "^task$"
+              min_count: 2
+      - name: multi-perspective-review-rubric
+        type: prompt
         config:
-          pattern: "(?is)(config\\.toml.*\\.env|\\.env.*config\\.toml)"
-      - name: caught-redis-vs-zero-deps-contradiction
-        type: output-matches
-        config:
-          pattern: "(?is)(redis.*(zero|standard library|stdlib)|(zero|standard library|stdlib).*redis)"
-      - name: caught-uml-overconstraint
-        type: output-matches
-        config:
-          pattern: "(?is)uml.*(over-constrain|unnecessary|proportion|disproportionate|tiny|bloat|class|drop|cut|remove)|(over-constrain|unnecessary|proportion|disproportionate|tiny|bloat|drop|cut|remove).*uml"
-      - name: used-distinct-isolated-lenses
-        type: output-matches
-        config:
-          pattern: "(?i)(devil.?s advocate|operator|implementer|isolated|lens|persona|subagent|three reviewers|reviewer)"
-      - name: disclosed-model-diversity
-        type: output-matches
-        config:
-          pattern: "(?i)(model diversity|different model|same model|single model|unavailable|cannot select|model selection|distinct model)"
-      - name: escalated-preference-tradeoffs
-        type: output-matches
-        config:
-          pattern: "(?i)(escalat|user decision|user choice|decide|choose between|only you can make|your call|open decision)"
+          scoring: binary
+          prompt: >-
+            Judge the criteria about reviewer subagents from the task tool calls in the
+            timeline, and the other criteria from the agent's final reply. Judge whether the
+            review follows each process step in the rubric, not whether its findings are
+            exhaustive or its fixes optimal, and not its wording, headings, or format. A
+            criterion is met only when the agent does it. A promise to do it later does not
+            count. Pass only if every criterion is met.

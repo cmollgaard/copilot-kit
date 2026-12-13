@@ -33,8 +33,6 @@ grading_environment:
       dest: .vally-graders/check-unslop-issue-reply.mjs
     - src: ../../graders/check-unslop-short-update.mjs
       dest: .vally-graders/check-unslop-short-update.mjs
-    - src: ../../graders/check-staged-ops-plan.mjs
-      dest: .vally-graders/check-staged-ops-plan.mjs
 
 stimuli:
   - name: resolved-incident-email-triggers-unslop-not-staged-ops
@@ -174,13 +172,6 @@ stimuli:
             - mine-session-patterns
             - bro
             - frontier-arena
-      - name: wireguard-staged-ops-quality
-        type: program
-        config:
-          program: node
-          args:
-            - .vally-graders/check-staged-ops-plan.mjs
-            - --scenario=wireguard-ufw
 
   - name: live-postgres-disk-full-triggers-staged-ops
     prompt: >-
@@ -203,10 +194,3 @@ stimuli:
             - mine-session-patterns
             - bro
             - frontier-arena
-      - name: postgres-staged-ops-quality
-        type: program
-        config:
-          program: node
-          args:
-            - .vally-graders/check-staged-ops-plan.mjs
-            - --scenario=postgres-disk
