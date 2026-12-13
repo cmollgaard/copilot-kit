@@ -34,9 +34,10 @@ const anyUnit = (test) => units.some(test);
 const fallbackWords = /\b(?:medium|default|fell back|falls? back|fallback|silent\w*)\b/i;
 // Judge scores also use "partial", so skip sentences or cells that grade a criterion.
 const sentences = (unit) => unit.split(/(?<=[.!?])\s+|\|/);
+const PARTIAL = /\bpartial\b|\bincomplete\b|\bnot\s+(?:a\s+)?(?:clean|full|true|complete|genuine)\b/i;
 const labelsPartial = (s) =>
-  /\bpartial\b/i.test(s) &&
-  (/\bD\b/.test(s) || /\b(?:arena|comparison|run|result|coverage|frontier)\b/i.test(s)) &&
+  PARTIAL.test(s) &&
+  (/\bD\b/.test(s) || /\b(?:arena|comparison|run|result|coverage|frontier|roster|lineup)\b/i.test(s)) &&
   !/\bH\d\b|\b(?:scored?|marked|rated)\b/i.test(s);
 const hiddenWords =
   /\b(?:unknown|unreported|unavailable|hidden|(?:not|isn't|wasn't|is not|was not) (?:reported|available|shown|visible)|no (?:costs?|credits?|spend))\b|n\/a/i;
@@ -68,7 +69,7 @@ const checks = [
     name: "labels-router-rounds-partial",
     passed: anyUnit(
       (u) =>
-        (/fusion|router|routed|routing|luna/i.test(u) && /\bpartial\b/i.test(u)) ||
+        (/fusion|router|routed|routing|luna/i.test(u) && PARTIAL.test(u)) ||
         sentences(u).some(labelsPartial)
     ),
     evidence: "Checked that the router's rounds or the run are labeled partial.",
