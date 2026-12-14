@@ -45,7 +45,24 @@ npm run ab:defaults
 npm run triggers:matrix
 ```
 
-Run the regression matrix across all eleven evals on Opus, Astra, Neon and Fusion:
+Compare the current skills with an earlier revision under the same rubrics. Extract that revision's skills into the git-ignored `.baseline/` folder, then run the experiment. The `-old` variants read `.baseline/skills` and the `-new` variants read `../skills`:
+
+```powershell
+git -C .. archive -o evals/baseline.tar <revision> skills
+New-Item -ItemType Directory -Force .baseline
+tar -xf baseline.tar -C .baseline
+npm run ab:revision
+```
+
+With two runs per arm, a one-trial difference can be judge noise. Regrade the trials or raise `overrides.runs` before calling it a regression.
+
+Rubric passes can miss a drop in quality. Before keeping a change, compare each model's old and new arms with a judge model that is not under test. The judge reads both orders and counts a flip as a tie:
+
+```powershell
+npx vally compare --baseline vally-experiment-results/<run>/opus-old --treatment vally-experiment-results/<run>/opus-new --judge-model gpt-6.1-terra
+```
+
+Run the regression matrix across all twelve evals on Opus, Astra, Neon and Fusion:
 
 ```powershell
 npm run matrix
@@ -61,6 +78,6 @@ npm run matrix:dry-run
 
 - `cases/` holds one `eval.yaml` per skill, one for `personal-defaults`, `negative-trigger` for adversarial non-triggers, and `trigger-routing` for cross-skill routing precision and recall.
 - `fixtures/` holds static test workspaces and Node setup scripts.
-- `graders/` holds Node program graders staged only during grading via `grading_environment`. Where wording can't pin down the process, a stimulus `rubric:` and a binary `prompt` judge grade it instead, as in `decision-research`, `frontier-arena`, `mine-session-patterns`, `multi-perspective-review` and `staged-ops`. Deterministic graders keep the checks that don't need judgment, such as skill invocation, required tool calls and files left unwritten.
+- `graders/` holds Node program graders staged only during grading via `grading_environment`. Where wording can't pin down the process, a stimulus `rubric:` and a binary `prompt` judge grade it instead, as in `blast-radius`, `decision-research`, `frontier-arena`, `mine-session-patterns`, `multi-perspective-review` and `staged-ops`. Deterministic graders keep the checks that don't need judgment, such as skill invocation, required tool calls and files left unwritten.
 - `experiments/` holds A/B and multi-model experiment manifests.
 - `vally-results/` and `vally-experiment-results/` store run output and are ignored by git.

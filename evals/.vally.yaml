@@ -27,6 +27,7 @@ suites:
   user-skills:
     description: "Explicitly slash-invoked skills with disable-model-invocation enabled"
     evals:
+      - cases/blast-radius/eval.yaml
       - cases/subtraction-audit/eval.yaml
       - cases/multi-perspective-review/eval.yaml
       - cases/ship-and-verify/eval.yaml

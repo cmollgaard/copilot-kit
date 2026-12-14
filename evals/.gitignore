@@ -1,3 +1,5 @@
 vally-results/
 vally-experiment-results/
 node_modules/
+.baseline/
+baseline.tar

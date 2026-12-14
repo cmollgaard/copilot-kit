@@ -13,7 +13,7 @@ Answer cross-repo architecture questions, trace past decisions and incident less
 Run `uv tool run --from graphifyy python $HOME/.copilot/scripts/knowledge_graph.py <subcommand>`, with `--profile <profile>` on every subcommand except `profiles`.
 
 - `profiles` lists profiles and graph status, `notes` lists session notes, and `compile` rebuilds the graph.
-- `query`, `affected`, `path`, `explain`, `def`, `callers`, `callees`, and `god-nodes` pass their arguments to graphify against the profile's graph. Run `uv tool run --from graphifyy graphify <subcommand> --help` for their flags.
+- `query`, `affected`, `path`, `explain`, `def`, `callers`, `callees`, and `god-nodes` pass their arguments to graphify against the profile's graph. Run `uv tool run --from graphifyy graphify --help` for their flags.
 
 ## Rules
 

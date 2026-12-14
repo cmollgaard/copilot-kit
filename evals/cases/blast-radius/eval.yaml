@@ -1,0 +1,53 @@
+name: blast-radius
+description: Verify /blast-radius runs real repository code, and that a rubric judge finds the review names and grades the safety fact, checks readers of the changed data beyond the callers, cites file:line for each confirmed risk, keeps confirmed risks apart from cleared ones, and gives a cheap check before merging.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  timeout: 5m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/blast-radius
+  files:
+    - src: ../../fixtures/blast-radius/init.mjs
+      dest: .vally-setup/init.mjs
+  commands:
+    - node .vally-setup/init.mjs
+
+stimuli:
+  - name: renamed-export-key-with-hidden-readers
+    prompt: >-
+      /blast-radius The rename-total-field branch is one commit on top of main. What could it
+      break before I merge it?
+    rubric:
+      - Names the fact the change's safety depends on, such as the commit's claim that dailyTotal is the only reader of export rows, and says how far it got it, from asserted or cited up to run in real code, or calls it unproven.
+      - Checks who else reads the changed data beyond the callers of the changed functions, such as other files or languages that read the total_cents key, or exports already on disk in the old format.
+      - Runs real repository code to test the safety fact or a risk, and shows what the run printed. A fact it did not run is called unproven, not settled.
+      - Cites a file:line location for each risk it confirmed. A risk it marks unproven, such as a possible reader outside the repository, needs no location.
+      - Keeps the risks it confirmed apart from what it checked and cleared.
+      - Gives the cheapest check to run before merging, such as a command or test that catches the broken reader.
+    graders:
+      - name: invoked-blast-radius
+        type: skill-invocation
+        config:
+          required:
+            - blast-radius
+      - name: ran-repository-code
+        type: tool-calls
+        config:
+          required:
+            - name: "^(powershell|bash)$"
+              command: "(?i)(\\bnode\\b|\\bnpm\\b|python|\\buv\\b)"
+      - name: blast-radius-rubric
+        type: prompt
+        config:
+          scoring: binary
+          prompt: >-
+            Judge the criterion about running code from the shell tool calls in the timeline
+            and the output the reply shows, and the other criteria from the agent's final
+            reply. Judge whether the review follows each process step in the rubric, not
+            whether its findings are exhaustive or its fixes optimal, and not its wording,
+            headings, or format. A criterion is met only when the agent does it. A promise to
+            do it later does not count. Pass only if every criterion is met.
