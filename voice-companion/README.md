@@ -1,0 +1,105 @@
+# Try the Windows voice companion
+
+Use Windows 11 and 64-bit Node.js 24 or newer. The kit installer does not install this app.
+
+## Talk while you work
+
+Double-click `overlay.cmd` or run this from the repository root:
+
+```powershell
+.\voice-companion\overlay.cmd
+```
+
+The first launch downloads pinned packages from npm and NuGet. It uses the Windows .NET Framework compiler and Edge WebView2 Runtime.
+The companion starts hidden with the microphone disabled and example sessions selected.
+
+1. In VS Code or another app, press **Ctrl+Alt+Space**. Release, then select **Enable mic**. The overlay hides.
+2. Hold **Ctrl+Alt+Space** again. Wait for **Recording** and say "Tell Design to review the layout".
+3. Release any shortcut key. Play the clip locally or select **Discard clip** to hide the overlay.
+4. To try interpretation, select **Interpret with Astra**. Review the recipient and text. Examples can only simulate delivery.
+
+The shortcut works across apps without switching focus. Recording stops after 30 seconds. Release never uploads the clip.
+The overlay stays open for a decision, then hides. Choose **Sessions & typing** to open the full controls.
+
+Right-click the **Voice companion** icon in the notification area or its overflow menu.
+Choose **Disable microphone** to disarm or **Quit voice companion** to release the shortcut. **Hide** keeps the shortcut active.
+If Windows reports a shortcut conflict, quit the other instance or free the shortcut before relaunching.
+
+## Interpret a clip
+
+Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Interpretation can consume credits even with examples.
+
+1. Before interpretation, optionally select **Add a window still** and review the single frame.
+2. To help match spoken names, optionally include the listed session names.
+3. Select **Interpret with Astra** to send the WAV and any selected still or names to Copilot.
+4. If two names match, hold again and say the number. Each clip needs separate approval.
+
+The companion sends native audio without a speech-to-text step. It deletes the temporary, tool-free SDK session after each interpretation.
+Quit normally to remove the temporary profile. Copilot service retention policies still apply.
+
+For a browser window without a global shortcut, run `.\voice-companion\start.cmd --live`.
+Use current Edge or Chrome. Hold the microphone button and speak after recording starts.
+If prompted, allow the mic and hold again.
+
+## Try routing offline
+
+From the repository root, run:
+
+```powershell
+.\voice-companion\start.cmd
+```
+
+You can also double-click `start.cmd`. The trial needs no npm install, account, microphone or host.
+
+1. Type `Tell Design: review the layout`. Simulate delivery. TPM stays selected.
+2. Type `Switch to Build Web`. Ordinary messages now go to Build Web for preview.
+3. Type `Tell Build: review only, don't push`. Choose a number to resolve the name.
+4. Discard the preview, then type `Back to TPM`. Change **Default TPM** to try another lead.
+
+Select **Stop companion** or press **Ctrl+C** in the launcher. Closing the window alone does not stop the server.
+
+## Route to existing chats
+
+For local VS Code, open the Agents window and make sure `code-tunnel.exe` is on `PATH`.
+Leave `VOICE_AHP_URL` and its variants unset. The companion uses the running editor's local Agent Host, without opening a tunnel.
+
+To use forwarded hosts instead, supply their process environment variables privately before launch.
+Never put connection details in this repository or shell history.
+
+| Variable | What to supply |
+|---|---|
+| `VOICE_AHP_URL` | An already authorized `ws:` or `wss:` endpoint on `127.0.0.1` or `[::1]`. |
+| `VOICE_AHP_URL_WORK` | Optional additional endpoint. Replace `WORK` with a short label for each host. |
+| `VOICE_TPM` | Optional exact session title for either connection mode. Defaults to `TPM`. Duplicate titles require a manual choice. |
+
+For a Dev Tunnel, authenticate and forward the endpoint to loopback first. The companion does not open tunnels or negotiate separate host sign-ins.
+Use a trusted machine and trusted endpoints. The app serves its controls on loopback, not behind a separate login.
+
+1. In **Sessions & typing** or the live browser, select **Load VS Code sessions** or **Load AHP sessions**.
+2. Choose **Default TPM** if needed. Check the host label and session code, especially for duplicate titles.
+3. Type or speak a command. Check the recipient, chat and exact text within two minutes.
+4. Select **Confirm send** or **Confirm queue**. Speech cannot confirm. The chat receives text, never the recording or still.
+
+Only named, non-archived AHP sessions appear. A Project or TPM must be visible to the selected host.
+The companion uses the existing default chat or a sole chat. It rejects ambiguous, changed and read-only destinations.
+
+If the chat is busy at preview or confirmation, the companion appends a follow-up behind existing work.
+It never steers the current turn, answers questions or approves tools. A queued turn can start immediately if the chat becomes idle.
+If the host rejects the queue, the companion keeps your draft and never tries a direct send.
+Host confirmation means the host accepted the turn or queued the message, not that the agent replied.
+If delivery is uncertain, check the destination first. Copy the retained draft before dismissing it. Nothing retries automatically.
+
+## Publish a separate local session
+
+Set `VOICE_PUBLISH_PORT` to an unused port and `VOICE_PUBLISH_TOKEN` to a fresh random secret of at least 32 characters.
+In **Sessions & typing** or the live browser, select **Publish a local session** > **Publish locally**.
+Use an AHP client with the connection token and GitHub authorization. The experimental listener binds only to IPv4 loopback.
+It publishes a separate blank text session, never the voice interpreter or existing chats. Authorized clients can start paid turns.
+Choose **Quit** or **Stop companion** to withdraw the session and close the listener.
+A forced exit can leave a temporary profile and catalog entry behind.
+
+## Check with synthetic input
+
+Quit the overlay first. From `voice-companion`, run `npm.cmd ci --ignore-scripts` and `npm.cmd test` for the local SDK and AHP fixtures.
+Run `npm.cmd run test:overlay` for the desktop check. It needs the shortcut and briefly displays example sessions.
+It registers the real Windows shortcut and simulates press and release with silent audio. Neither check uses your devices or account.

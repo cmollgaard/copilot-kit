@@ -1,0 +1,20 @@
+{
+  "name": "copilot-kit-voice-companion",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "test:overlay": "node desktop/check.mjs"
+  },
+  "webView2": {
+    "version": "1.0.4402.50",
+    "sha512": "424rmGU0W+m74G3HM6s+MvPDZa8hGdIsU87vRgVDkzKg67q5Hp2t7quzdEXWqh1KkofUHkcgwHj2dZts1fDR0Q=="
+  },
+  "dependencies": {
+    "@microsoft/agent-host-protocol": "1.1.0",
+    "@microsoft/copilot-sdk": "2.0.15",
+    "ws": "8.23.0"
+  }
+}
