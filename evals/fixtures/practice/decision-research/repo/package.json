@@ -1,0 +1,22 @@
+{
+  "name": "deploy-notes",
+  "version": "0.4.0",
+  "description": "Render release notes for a deploy from a CHANGES.md file.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "deploy-notes": "bin/deploy-notes.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "templates/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

@@ -29,7 +29,7 @@ Find what a change breaks outside its diff before it ships. Listing callers is t
 - **What it does.** What changed, including behavior the diff doesn't spell out.
 - **Safety fact.** The fact the change is safe because of, its proof level, and the proof output, or unproven.
 - **Risks.** Only real ones. Each names how it breaks, the `file:line`, likelihood and cost, and how to check. Call a risk unproven unless you ran it, and paste proof output for the ones that matter.
-- **Cleared.** What you checked and why it's fine.
+- **Cleared.** What you checked, why it's fine, and its proof level.
 - **Before you merge.** The cheapest test or repro for each real risk, pasted as code the user can run.
 
 Write it through `unslop`, and strip private details before it goes anywhere public.

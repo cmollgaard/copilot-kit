@@ -1,0 +1,25 @@
+Payvant Merchant Services
+Merchant support, card-present terminals
+
+To: Fernhill Studio
+Merchant ID: FERN-0042
+Date: 2026-11-10
+
+Subject: Network segmentation for your card terminal
+
+Dear merchant,
+
+Your annual self-assessment recorded your terminal (Paxel T-200, serial PX2-118-4471) on
+a network that other devices share.
+
+From 1 March 2027, card terminals must connect through a network segment that no other
+device can reach. Devices on the segment may reach the internet. The terminal needs:
+
+- outbound TCP 443 to gw.payvant.example.test
+- DHCP or a static address
+- DNS
+
+Please confirm the change on the merchant portal by 28 February 2027. If we cannot
+confirm segmentation by then, card acceptance on this terminal may be suspended.
+
+Payvant Merchant Services

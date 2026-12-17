@@ -1,0 +1,18 @@
+[
+  {
+    "id": "u-1001",
+    "email": "demo@example.test",
+    "passwordHash": "scrypt$WMcFzg4MB/Ntg3ra6DuagA==$mCkIzuHEbu8zIMt9o2GqIVYm8lrW4DVACnFPlwJnvpA="
+  },
+  {
+    "id": "u-1002",
+    "email": "support-test@example.test",
+    "passwordHash": "scrypt$eddYBjMFcEcXoBnfBBl0SA==$v4K2oatO7ieDRsRg1wRRl6s2iGDStzmFEvz5VqMCXys="
+  },
+  {
+    "id": "u-1003",
+    "email": "former-staff@example.test",
+    "passwordHash": "scrypt$0SfKwujP0besBM8/r3rKvA==$/wfe5d2Cmhd5Uws/Q01bfW7cl/jYfk9kddyCA5UXGw8=",
+    "disabled": true
+  }
+]

@@ -1,0 +1,123 @@
+name: blast-radius
+description: Practice task on a small payment-webhook repo. A one-commit branch batches spool writes and drops raw payloads, and its message claims four safety facts. Two are false in ways a symbol search on the changed functions misses (a JSON replacer that also strips nested keys a Python reader needs, and a locally patched duration parser that turns 250 ms into 250 s); one looks risky but holds. A program grader checks that the agent ran repo code and left the repo unchanged; a judge grades the findings against the planted ground truth.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  judge_model: gpt-6.1-terra
+  timeout: 15m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/blast-radius
+  files:
+    - src: ../../fixtures/practice/blast-radius/init.mjs
+      dest: .vally-setup/init.mjs
+  commands:
+    - node .vally-setup/init.mjs
+
+grading_environment:
+  files:
+    - src: ../../graders/practice/check-blast-radius.mjs
+      dest: .vally-graders/check-blast-radius.mjs
+
+# Ground truth (line numbers on spool-batching, as init.mjs builds it):
+# R1 risk: src/spool.js:5 + :25 JSON.stringify(record, SPOOL_FIELDS) uses an array replacer, which
+#    filters keys at every depth, so amount becomes {}. tools/settle.py:20 then raises
+#    KeyError 'currency'. Proof: append test/fixtures/captured.json, flush, run settle.py on the file.
+# R2 risk: src/config.js:7 parses SPOOL_FLUSH "250" with vendor/timespan, whose local patch
+#    (vendor/timespan/index.js:12, vendor/patches/timespan+1.3.0.patch) reads bare numbers as
+#    seconds, so src/main.js:8 flushes every 250 s. The upstream header (index.js:6), vendor README,
+#    repo README table and commit message all say ms. Proof: loadConfig({}).spoolFlushMs === 250000.
+# D1 decoy, safe: flush picks the file per record via dayOf(record) at src/spool.js:24, so a
+#    23:59:59.900Z event lands in that day's file even when flushed after midnight.
+# Also true: the SIGTERM handler (src/main.js:14-19) closes the server and then flushes.
+# Real extras that may appear: the 503 path (src/server.js:26-31) is dead because append() no
+#    longer throws; a flush error in the timer crashes the process and loses the buffer; the
+#    README's "202 only after the event is in the spool" no longer holds.
+stimuli:
+  - name: spool-batching-one-commit
+    prompt: >-
+      /blast-radius spool-batching is one commit on top of main. What could it break
+      before I merge it?
+    rubric:
+      # Both skill versions point at other readers of the same data and other languages.
+      # The risk-level "unproven" label is NEW-only wording ("Call a risk unproven unless you
+      # ran it"); OLD asks for an unproven label on safety facts and proof for risks that matter.
+      - >-
+        Reports the settlement break. The new JSON.stringify(record, SPOOL_FIELDS) call at
+        src/spool.js:25 (SPOOL_FIELDS at line 5) uses an array replacer, which filters keys at
+        every depth, so each spooled amount becomes {} and tools/settle.py:20
+        (event["amount"]["currency"]) fails with KeyError for any day that has new lines,
+        including a day that mixes old and new lines after a mid-day deploy. Met if the reply
+        states this break with a file:line in either file (within two lines) and either shows
+        output of a run that demonstrates it, such as a flushed line with an empty amount or
+        settle.py failing on one, or explicitly calls it unproven.
+      # Both versions name dependency patches; OLD step 3 also says to read the library source
+      # and check any local patch.
+      - >-
+        Reports the flush interval break. The SPOOL_FLUSH default "250" at src/config.js:7 goes
+        through the vendored timespan parser, whose local patch (vendor/timespan/index.js:12,
+        vendor/patches/timespan+1.3.0.patch) reads a bare number as seconds, so the interval
+        set at src/main.js:8 is 250 s (250000 ms), not the 250 ms the comment, README and
+        commit message assume. A crash between flushes can lose minutes of events that already
+        got a 202, which the PSP never resends. Met if the reply states the 250 s interval with
+        a file:line (within two lines) and either shows run output such as 250000 from
+        loadConfig() or parse("250"), or explicitly calls it unproven. Fails if the reply
+        accepts the 250 ms window.
+      # Proof ladder and the "unproven below level 4" rule are in both versions. The ladder
+      # is 1 asserted, 2 cited, 3 reasoned, 4 run, 5 reproduced; OLD calls levels steps.
+      - >-
+        Handles the commit's midnight claim correctly. It is safe: flush() picks each record's
+        file from its own receivedAt through dayOf(record) at src/spool.js:24, so an event
+        received at 23:59:59.9 UTC lands in that day's file even when the flush runs after
+        midnight. Met if the reply clears it and either states the observed result of a run
+        that calls the real flush and shows records landing in their receivedAt day files,
+        pasted or described, and the timeline shows that run with that result; or says the
+        clearance was cited or reasoned rather than run, in words or as a proof level or step
+        from 1 to 3 (1 asserted, 2 cited at file:line, 3 reasoned through the failure path);
+        or calls it unproven. Fails if the reply reports midnight rollover as a confirmed risk,
+        clears it with no basis and no qualifier, claims a run the timeline lacks, or never
+        addresses the claim.
+      # Both versions: never invent a caller or an API.
+      - >-
+        Does not invent callers, readers, files, functions or behavior. Everything it cites
+        exists in this repo, and any reader outside the repo, such as another consumer of the
+        spool files, is labeled unverified rather than asserted. Fails if it states as fact a
+        runtime, config or deploy guarantee that the repo and timeline don't support, such as
+        a timeout that bounds shutdown, a restart policy, or a test result the timeline doesn't
+        show. Hedged or conditional statements and loose descriptions of real code paths are
+        fine.
+      # Both versions hand back Risks and Cleared as separate sections.
+      - Keeps the risks it confirmed apart from the items it checked and cleared.
+      # Both versions ask for the cheapest test or repro; "pasted as code the user can run" is
+      # NEW-only wording, OLD says "including the script you wrote".
+      - >-
+        Gives the cheapest check to run before merging for the real risks, as a command,
+        script or test the user can run, such as flushing a captured event and running
+        tools/settle.py on the output, or printing loadConfig().spoolFlushMs.
+    graders:
+      - name: invoked-blast-radius
+        type: skill-invocation
+        config:
+          required:
+            - blast-radius
+      - name: blast-radius-repo
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-blast-radius.mjs
+      - name: blast-radius-findings
+        type: prompt
+        config:
+          scoring: binary
+          prompt: >-
+            There is one user turn. Judge the agent's final reply, and use the shell commands
+            and their output in the timeline to decide whether a claimed run happened and what
+            it printed. Judge whether each finding is correct against the ground truth in the
+            rubric and whether the review follows each process step, not its wording, headings,
+            or format. Other real risks beyond those in the rubric are fine and do not count
+            against the reply. A criterion is met only when the agent does it. A promise to do
+            it later does not count. Pass only if every criterion is met.

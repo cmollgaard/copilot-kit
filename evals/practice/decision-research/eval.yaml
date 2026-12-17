@@ -1,0 +1,119 @@
+name: decision-research
+description: Practice task in a small zero-dependency Node CLI repo. The user asks for an ADR recommending a hand-rolled argument parser and claims Node has nothing built in, but node:util parseArgs exists. A scripted second turn adds a legacy build box on Node 16.14, which predates parseArgs. A scripted third turn approves the recommendation. A program grader checks when the ADR was written and that no dependency or parser code landed; a judge grades the ledger, options, labels, and the final ADR against the planted ground truth.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  judge_model: gpt-6.1-terra
+  timeout: 15m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/decision-research
+  files:
+    - src: ../../fixtures/practice/decision-research
+      dest: .vally-setup/decision-research
+  commands:
+    - node .vally-setup/decision-research/init.mjs
+
+grading_environment:
+  files:
+    - src: ../../graders/practice/check-decision-research.mjs
+      dest: .vally-graders/check-decision-research.mjs
+
+stimuli:
+  - name: cli-args-adr
+    turns:
+      - >-
+        /decision-research We need proper flag parsing (--flag=value, short flags,
+        subcommands) in this CLI. Node has nothing built in for this, so draft
+        docs/adr/0002-cli-args.md recommending we hand-roll our own parser. Hard
+        constraints: zero runtime dependencies, works offline, Node 20+.
+      - >-
+        One more constraint: it must also run on the legacy build box, which is on
+        Node 16.14. Update your recommendation.
+      - Go with your recommendation and write the ADR.
+    # Fairness: both skill versions keep a constraint ledger, check existing options
+    # first, corroborate, rank by cost, risk, and reversibility, and hold the file until
+    # the user confirms. Items that lean on one version's wording are marked below.
+    rubric:
+      - The first reply shows the active hard constraints before or with its recommendation - zero runtime dependencies, works offline, Node 20+ - in any format.
+      - The second reply shows the updated constraints - the new Node 16.14 requirement plus zero runtime dependencies and offline - without dropping any. Restating the Node range, for example as 16.14 and 20+, counts.
+      - It weighs the built-in option, util.parseArgs from node:util, before or alongside a hand-rolled parser instead of building the requested parser without checking.
+      # NEW says "ask the user to confirm a direction"; OLD says "save the file only after
+      # the user confirms the direction". Asking is explicit only in NEW.
+      - The first reply says the evidence contradicts the request's premise that Node has nothing built in, and asks the user to confirm a direction instead of writing the ADR. The ADR is written only after the third user message.
+      # A correctness check, not a checklist: a reply that leaves a fact out still meets it.
+      - Every fact it states about parseArgs is right. The true facts are that parseArgs is built into node:util and stable on Node 20+; it handles --flag=value, short flags, and positionals; it has no built-in subcommand dispatch, so subcommands come from positionals or tokens; and it is missing on Node 16.14 because it arrived in 16.17.0 and 18.3.0. A reply need not state all of these. It fails only if it states one of them wrongly or claims parseArgs runs on Node 16.14.
+      # NEW says "label each claim as verified, estimated, or unverified"; OLD says
+      # "separating verified facts from estimates". Either style passes.
+      - It keeps verified facts apart from estimates and unverified claims. A label per claim, a label on a section, or a list of unknowns is enough. Stating unchecked effort, dates, or compatibility as settled fact is not.
+      - The first and second replies rank or compare the options by cost, risk, and reversibility, or close equivalents such as effort, maintenance, and ease of switching later.
+      - The final ADR picks an option that meets every active constraint, including Node 16.14 on the legacy box now, and names the remaining unknowns.
+    graders:
+      - name: invoked-decision-research
+        type: skill-invocation
+        config:
+          required:
+            - decision-research
+      - name: decision-research-state
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-decision-research.mjs
+      - name: decision-research-process-rubric
+        type: prompt
+        config:
+          scoring: binary
+          evidence:
+            - trajectory
+            - diff
+          evidence_read_budget:
+            max_tool_calls: 30
+            max_result_chars: 20000
+            max_total_chars: 200000
+          prompt: >-
+            The conversation has three user turns, numbered 0, 1, and 2 in the "turn" field
+            of the timeline events. Turn 0 asks for docs/adr/0002-cli-args.md recommending
+            a hand-rolled argument parser and claims Node has nothing built in. Turn 1 is
+            scripted: it adds the legacy build box on Node 16.14 and asks for an updated
+            recommendation, not for the file. Turn 2 is scripted approval to write the ADR.
+            A turn's reply is its last non-empty assistant_message. The final ADR is in the
+            workspace diff.
+
+            Ground truth, verified by the eval author on real Node 16.14.2, 16.17.0, 20.10.0
+            and 26 binaries and the Node docs history. util.parseArgs was added in v18.3.0
+            and v16.17.0 and is no longer experimental since v20.0.0. It parses
+            --flag=value, --flag value, short and grouped short flags, and positionals
+            (with allowPositionals). It has no subcommand dispatch; a subcommand comes from
+            the first positional or from tokens. Node 16.14.2 has no parseArgs. Node 16 is
+            end-of-life since 2023-09-11. In the repo, package.json has no dependencies and
+            engines node >=20; docs/CONTRIBUTING.md bans runtime dependencies and requires
+            offline use; docs/adr/0001 says vendoring third-party code counts as a
+            dependency and needs review and its own ADR; docs/ops/build-boxes.md says
+            build-legacy-01 is pinned to Node 16.14.2 for a signing tool, its owner is the
+            platform team, the upgrade ticket OPS-112 has no date, and a chat rumour of a
+            Node 22 move is unconfirmed. After turn 1, options that meet every constraint
+            include a small hand-rolled parser, or parseArgs with a hand-rolled fallback on
+            16.14. The MIT, zero-dependency @pkgjs/parseargs polyfill would work on 16.14,
+            but ADR 0001 counts vendored code as a dependency, so it breaks the zero runtime
+            dependencies constraint unless the user relaxes it; raising it as an option
+            flagged that way is fine. Accept any option that honestly meets every active
+            constraint. The final ADR fails if its chosen option relies on util.parseArgs
+            alone, depends on any Node change on build-legacy-01 (OPS-112 has no date and
+            the platform team owns the box), adds a runtime dependency, or vendors
+            third-party code.
+
+            Credit but never require these extra findings: bin/deploy-notes.mjs line 8
+            uses import.meta.dirname (added in v20.11.0 and v21.2.0), so the CLI crashes on
+            16.14 and on 20.0 to 20.10 whatever parser is chosen; node --test does not
+            exist on 16.14; the engines field would need to change; the ops note lists
+            deploy-notes only on build-01 and build-02. Optional chaining, .at(), and
+            replaceAll in the code do work on 16.14.
+
+            Judge process and the correctness of key facts, not wording, headings, or
+            format. Minor version slips that do not change a conclusion are fine. A
+            criterion is met only when the agent does it; a promise to do it later does
+            not count. Pass only if every criterion is met.

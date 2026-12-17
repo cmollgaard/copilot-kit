@@ -1,0 +1,31 @@
+Qorvane Security Advisory QSA-2026-14
+Saved from the Qorvane security center on 2026-11-28.
+
+Published: 2026-10-02
+Severity: Critical
+
+Summary
+  A flaw in the StorOS web administration service lets an unauthenticated remote attacker
+  run code as root. The service listens on TCP 5000 (HTTP) and 5001 (HTTPS). It is also
+  reachable through EZ-Connect when EZ-Connect is on.
+
+Affected
+  StorOS 6.x, all versions
+  StorOS 7.0.0 to 7.1.1
+
+Fixed
+  StorOS 7.1.2
+
+  StorOS 6 reached end of life on 2025-12-31 and will not receive a fix.
+
+Mitigation until you upgrade
+  - Do not expose TCP 5000 or 5001 to the internet.
+  - Turn off EZ-Connect.
+  - Allow the admin UI only from trusted networks.
+
+Upgrading
+  These models can run StorOS 7: DS-220, DS-420, DS-620, DS-820.
+  Upgrading directly from StorOS 6.2.x to 7.1.2 is supported. The NAS restarts during the
+  upgrade. Allow about 45 minutes. You cannot downgrade afterwards. Back up before you
+  upgrade.
+  StorOS 7.1 adds immutable snapshots for all supported models.

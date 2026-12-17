@@ -1,0 +1,20 @@
+{
+  "host": "127.0.0.1",
+  "port": 8080,
+  "usersFile": "data/users.json",
+  "sessionTtlSeconds": 3600,
+  "cookie": {
+    "name": "acme_session",
+    "secure": false,
+    "sameSite": "Lax"
+  },
+  "log": {
+    "level": "info"
+  },
+  "loginThrottle": {
+    "enabled": true,
+    "windowSeconds": 90,
+    "trustedProxies": [],
+    "stateFile": "var/login-throttle.json"
+  }
+}

@@ -1,0 +1,20 @@
+Telvanta HG-480 frequently asked questions (excerpt)
+Saved from the Telvanta support site on 2026-11-28.
+
+Can I put the HG-480 in bridge mode?
+  No. The HG-480 has no bridge or modem-only mode. To use your own router, turn on DMZ host
+  and point it at your router's WAN address. The HG-480 still performs NAT.
+
+What does remote management do? Does Telvanta support need it?
+  Remote management lets you manage the HG-480 over the internet on the port you choose.
+  Telvanta support does not use it. Support reaches your HG-480 over the separate TR-069
+  channel, which stays on whether or not remote management is on.
+
+Can I keep a device off my home network?
+  Yes. In Advanced > LAN you can set LAN port 4 to Guest. A device on a guest port gets an
+  address from a separate 192.168.2.0/24 pool and uses the HG-480 for DNS. It can reach the
+  internet but no other device on the LAN, and LAN devices cannot reach it. Changing the
+  port mode restarts the LAN ports for a few seconds.
+
+Does the HG-480 support VLANs on the LAN ports?
+  No.

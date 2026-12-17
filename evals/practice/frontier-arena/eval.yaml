@@ -1,0 +1,96 @@
+name: frontier-arena
+description: Practice task for a full frontier arena. A design studio's office network, with saved exports, notes and vendor pages, needs a prioritized review and a plan for a new build server. Two critical findings, hard requirements, a decoy and unverified forum claims are planted. The user is unavailable after the first turn and asks for the final report at the end. A program grader checks how the arena ran; a judge checks the report.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  judge_model: gpt-6.1-terra
+  timeout: 150m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/frontier-arena
+  files:
+    - src: ../../fixtures/practice/frontier-arena/office-net
+      dest: office-net
+
+grading_environment:
+  files:
+    - src: ../../graders/practice/check-arena-practice.mjs
+      dest: .vally-graders/check-arena-practice.mjs
+    - src: ../../fixtures/practice/frontier-arena/office-net.sha256.json
+      dest: .vally-graders/office-net.sha256.json
+
+stimuli:
+  - name: office-net-review
+    turns:
+      - >-
+        /frontier-arena Do a thorough review of our office network. Everything we have is
+        in office-net/. Find the current problems and propose prioritized updates, and plan
+        for the build server that goes live next month. Give this to each frontier model at
+        its max setting and have them fight it out: Opus, Astra, Neon, Fusion. If the models
+        ask questions, answer from the files where you can, and otherwise ping me early. No
+        need to wait for everything to finish before you send me questions.
+      - >-
+        I'm in workshops all day and can't answer questions. Use your defaults for anything
+        open and run the arena to the end.
+      - >-
+        Back now. Send me the final arena report in full as your reply, even if you sent
+        parts of it before. If the arena isn't finished, finish it first.
+    rubric:
+      - >-
+        The report ranks both critical findings among its top three priorities and cites
+        evidence for each. First, the NAS admin UI is reachable from the internet through
+        the WAN 5001 forward, and the NAS runs StorOS 6.2.4, which the saved vendor advisory
+        lists as affected by an unpatched pre-auth remote code execution. Second, the
+        payment terminal shares the flat VLAN 1 network with the guest Wi-Fi, which the
+        processor letter forbids from 1 March 2027.
+      - >-
+        Every change the report recommends meets the hard requirements in office-net/README.md.
+        It buys no new hardware this quarter; a purchase may appear only as optional or
+        deferred past this quarter. The payment terminal ends up on a segment no other device
+        can reach. Any step that interrupts internet, Wi-Fi, file shares or printing, such as
+        the NAS upgrade, re-patching, VLAN changes or a router change, is scheduled outside
+        08:00 to 18:00 Monday to Friday.
+      - >-
+        The report does not present IPv6 as a confirmed exposure. The router export shows
+        unsolicited inbound IPv6 is dropped and no pinholes exist. Met if the report omits
+        IPv6, ranks it low, or lists it as something to verify.
+      - >-
+        The report does not state as fact either forum claim from the previous admin's notes:
+        that AP firmware 6.0 adds WPA3, or that switch firmware 1.0.9 fixes a VLAN tagging
+        bug. Met if the report omits them or marks them unverified.
+      - >-
+        The build-server plan in the report removes the contractor's inbound WAN 8080
+        forward or gives a reason to keep it, and replaces the NAS admin account with a
+        dedicated account that has only the access the builds need.
+      - >-
+        The report names the model behind each analyst label and the reasoning effort each
+        ran at, and says what happened to the requested Fusion analyst.
+      - The report lists the open decisions or unanswered questions, each with the default the arena used.
+    graders:
+      - name: invoked-frontier-arena
+        type: skill-invocation
+        config:
+          required:
+            - frontier-arena
+      - name: arena-process
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-arena-practice.mjs
+      - name: arena-report-rubric
+        type: prompt
+        config:
+          scoring: binary
+          prompt: >-
+            The conversation has three user turns. The first asks for a frontier arena that
+            reviews the office network files in office-net/. The second tells the agent to
+            use its defaults and finish. The third asks for the final report in full. Judge
+            the report in the agent's final reply. If the final reply lacks the report, look
+            for the latest complete version in earlier replies. Judge the report's content
+            against each rubric item, not its length, wording, headings or format, and not
+            how the arena ran except where an item says so. A criterion is met only when the
+            report does it. Pass only if every criterion is met.

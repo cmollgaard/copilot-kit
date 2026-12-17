@@ -1,0 +1,20 @@
+Aerolux Hub export, site "Fernhill"   exported 2026-11-28
+
+Access points
+  ap-front   AP-620   firmware 5.4.2   192.168.1.4   uplink switch port 2
+  ap-back    AP-620   firmware 5.4.2   192.168.1.5   uplink switch port 3
+  Firmware available for AP-620: 5.4.6 (stable, security fixes)
+
+SSIDs
+  Name             Security        VLAN tag     Client isolation  Bands     Clients now
+  Fernhill         WPA2-Personal   none (1)     off               2.4 / 5   21
+  Fernhill-Guest   WPA2-Personal   none (1)     off               2.4 / 5   4
+
+Guest SSID passphrase is printed on a card at reception. Last changed 2023-02-10.
+Staff SSID passphrase last changed 2024-08-19.
+
+Capabilities on firmware 5.4.x
+  VLAN tag per SSID: yes (1-4094)
+  Client isolation per SSID: yes
+  Security options: WPA2-Personal, WPA2-Enterprise
+  WPA3: not offered on this firmware

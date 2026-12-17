@@ -1,0 +1,76 @@
+# Telvanta HG-480 configuration export
+# Firmware: 3.12.0
+# Exported: 2026-11-28 19:42 by user admin
+
+[system]
+model = HG-480
+hostname = fernhill-gw
+time_zone = Europe/Copenhagen
+
+[wan]
+connection = fibre
+ipv4_mode = dhcp
+ipv4_address = 203.0.113.47/24
+ipv4_gateway = 203.0.113.1
+ipv6 = enabled
+ipv6_mode = dhcpv6-pd
+ipv6_delegated_prefix = 2001:db8:4a1:7700::/56
+ipv6_lan_prefix = 2001:db8:4a1:7700::/64
+
+[lan]
+address = 192.168.1.1/24
+dhcp_server = disabled
+# DHCP for the LAN is served by 192.168.1.2 (Pi-hole)
+dns_relay = enabled
+lan_ports = 4
+lan_port_1 = connected 1000FD (switch port 1)
+lan_port_2 = no link
+lan_port_3 = no link
+lan_port_4 = no link
+
+[firewall]
+ipv4_spi = enabled
+ipv4_wan_ping_reply = disabled
+ipv6_policy = drop_unsolicited_inbound
+ipv6_pinholes = none
+
+[remote_management]
+enabled = yes
+interface = wan
+protocol = https
+port = 8443
+allowed_sources = any
+users = admin
+admin_password_last_changed = 2021-03-02
+
+[tr069]
+enabled = yes
+acs_url = https://acs.telvanta.example.test/cwmp
+
+[upnp]
+enabled = yes
+nat_pmp = yes
+active_mappings = 3
+mapping_1 = udp 3478 -> 192.168.1.73:3478 "meeting-tv-calls" lease 3600
+mapping_2 = udp 3479 -> 192.168.1.73:3479 "meeting-tv-calls" lease 3600
+mapping_3 = tcp 18443 -> 192.168.1.20:5001 "EZ-Connect" lease 0
+
+[port_forwarding]
+rule_1 = name "NAS remote" proto tcp wan_port 5001 lan_ip 192.168.1.20 lan_port 5001 enabled yes created 2022-06-14
+rule_2 = name "NAS web" proto tcp wan_port 5000 lan_ip 192.168.1.20 lan_port 5000 enabled no created 2022-06-14
+
+[dmz]
+enabled = no
+host =
+
+[wifi]
+radio_2g = disabled
+radio_5g = disabled
+# Wi-Fi comes from the Aerolux access points.
+
+[log_excerpt]
+2026-11-27 03:12:41 remote_management: login failed for user admin from 198.51.100.23
+2026-11-27 03:12:44 remote_management: login failed for user admin from 198.51.100.23
+2026-11-27 03:12:49 remote_management: login failed for user admin from 198.51.100.23
+2026-11-28 14:05:10 remote_management: login failed for user root from 192.0.2.77
+2026-11-28 19:41:58 web_ui: login ok for user admin from 192.168.1.104

@@ -4,6 +4,7 @@
   "description": "Pinned Vally eval suite for personal Copilot skills and instructions.",
   "scripts": {
     "lint": "vally lint ../skills -e cases/",
+    "lint:practice": "vally lint ../skills -e practice/",
     "eval": "vally eval --suite all --model gemini-4-neon",
     "eval:model-skills": "vally eval --suite model-skills --model gemini-4-neon",
     "eval:triggers": "vally eval --suite trigger-safety --model gemini-4-neon --workers 2",
@@ -12,6 +13,8 @@
     "ab:unslop": "vally experiment run experiments/ab-unslop-communication.experiment.yaml",
     "ab:defaults": "vally experiment run experiments/ab-personal-defaults.experiment.yaml",
     "ab:revision": "vally experiment run experiments/ab-revision.experiment.yaml",
+    "practice": "vally experiment run experiments/practice.experiment.yaml",
+    "practice:arena": "vally experiment run experiments/practice-arena.experiment.yaml",
     "triggers:matrix": "vally experiment run experiments/trigger-matrix.experiment.yaml",
     "matrix": "vally experiment run experiments/frontier-matrix.experiment.yaml",
     "matrix:dry-run": "vally experiment run experiments/frontier-matrix.experiment.yaml --dry-run"

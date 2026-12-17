@@ -18,7 +18,7 @@ Analyze recent human steering across coding clients and keep only the instructio
    - Personal skills for individual multi-step workflows, with `disable-model-invocation: true` unless a missed automatic trigger risks damage.
    - Plugin marketplace candidates for team-reusable workflows.
    - Plugin cleanup for installed plugins that overlap, add noisy always-on descriptions, or duplicate frontier defaults.
-5. **Confirm, then write.** Present the ranked shortlist with distinct-session counts, target home, and draft wording for each item. For each proposed skill, include checkable `Done when` criteria and its invocation mode, either `disable-model-invocation: true` or auto-invoked. Wait for selection, write files only on explicit approval, then verify that the active clients discover them.
+5. **Confirm, then write.** Present the ranked shortlist with distinct-session counts, target home, and draft wording for each new item. Count a session only when the user's own words in it show the pattern. Keep habits an existing customization already covers off the shortlist, even when agents ignored them, and name each in one line with a check to run. For each proposed skill, include checkable `Done when` criteria and its invocation mode, either `disable-model-invocation: true` or auto-invoked. Wait for selection, write files only on explicit approval, then verify that the active clients discover them.
 
 ## Done when
 

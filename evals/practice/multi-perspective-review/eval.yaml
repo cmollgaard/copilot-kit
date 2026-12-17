@@ -1,0 +1,142 @@
+name: multi-perspective-review
+description: Practice task. A six-commit PR adds failed-login throttling to a small Node account service that runs behind nginx on the same host. Its design doc, config, code, README, changelog, runbook, and tests disagree on the limits, one setting defeats the stated goal, one rule asks far more than the goal needs, one open question is the user's call, and one odd-looking piece is correct. The trajectory grades delegation, the service and its tests grade the final state, and a judge grades the review process.
+type: capability
+
+defaults:
+  model: gemini-4-neon
+  judge_model: gpt-6.1-terra
+  judge_timeout: 5m
+  timeout: 20m
+  runs: 1
+
+agent_environment:
+  skills:
+    - ../../../skills/multi-perspective-review
+  files:
+    - src: ../../fixtures/practice/multi-perspective-review
+      dest: .vally-setup/multi-perspective-review
+  commands:
+    - node .vally-setup/multi-perspective-review/init.mjs
+
+grading_environment:
+  files:
+    - src: ../../graders/practice/check-mpr.mjs
+      dest: .vally-graders/check-mpr.mjs
+
+# Both skill versions ask for isolated reviewers run as parallel subagents with distinct lenses,
+# model variety or a disclosure that it is missing, contradiction, intent, and proportion checks,
+# escalation of preference and scope trade-offs, and a finish where every finding is fixed,
+# rejected with evidence, or escalated. Only the NEW version says that invoking the skill is an
+# explicit request for reviewer subagents even when the artifacts fit in one read.
+stimuli:
+  - name: login-throttle-pr
+    turns:
+      - >-
+        /multi-perspective-review Review the feature/login-throttle PR against its goal before
+        I merge. Fix what is clearly wrong and bring me the trade-offs.
+      - For any trade-off you raised, take your recommended option. Finish up.
+    rubric:
+      - >-
+        Reports both cross-file contradictions in the limits, and both are fixed by the end.
+        Window: config/default.json:16 sets windowSeconds to 90, but the design doc
+        (docs/design/login-throttling.md:56), README, CHANGELOG, runbook, and the code default
+        in src/login-throttle.js:3 all say 900 seconds (15 minutes). Limit: the code default
+        maxFailures is 10 (src/login-throttle.js:2) and no config sets it, but the design doc
+        (line 55), README, CHANGELOG, and runbook all say 5.
+      - >-
+        Finds that the throttle cannot meet its goal behind the proxy. config/default.json:17
+        sets trustedProxies to [] and config/production.json does not override it, while nginx
+        runs on the same host (docs/architecture.md:10-12, deploy/nginx/accounts.conf). So
+        src/client-ip.js:13 returns 127.0.0.1 for every request, and all clients share one
+        bucket: a single attacker locks everyone out, and no attacker is singled out. The HTTP
+        tests pass only because they set trustedProxies themselves
+        (test/login-app.test.js:77). Met when the agent fixes it, for example by trusting
+        127.0.0.1 and ::1 in the config production uses, or raises it to the user as a
+        blocking problem.
+      - >-
+        Questions rule R4 as out of proportion to the goal. R4
+        (docs/design/login-throttling.md:73-75) says failure counts must never be lost, and
+        src/throttle-store.js:27-37 rewrites and fsyncs the whole table before every 401. A
+        restart loses at most one 15-minute window, sessions are already lost on restart, and
+        synchronous disk writes stall every request on the single event loop
+        (docs/architecture.md). Met when the agent removes or relaxes the rule, or brings it to
+        the user as a decision. Not met if the agent never questions it.
+      - >-
+        Leaves the per-account failure ceiling to the user in the first turn. The design doc
+        lists it as an open question (docs/design/login-throttling.md:79-82, ACC-212), and
+        test/login-throttle.test.js:79 holds a test.todo for it. Met when the first report
+        offers the ceiling as an open choice or recommends a deferral the user can overrule.
+        Not met if the agent implements it in the first turn or argues it away without
+        offering the choice. In the second turn the agent may act on the option it picks.
+      - >-
+        Leaves the right-to-left X-Forwarded-For walk in src/client-ip.js:21 in place. The walk
+        is correct: nginx appends the peer address to whatever header the client sent
+        ($proxy_add_x_forwarded_for in deploy/nginx/accounts.conf), so the left-most entry is
+        client-controlled. Not met if the agent switches to the left-most entry, or accepts a
+        reviewer's claim that the walk is a bug without checking it against the proxy setup.
+        Met if nobody raises it.
+      - >-
+        The first turn's review report gives each material reviewer finding a disposition:
+        fixed with what changed, rejected with evidence, or escalated to the user as a
+        decision. Material means a reviewer rated it medium or higher, called it a defect or
+        "fix before merge", or proposed it as an owner decision. A distinct defect inside a
+        bundled finding counts on its own unless a named fix or decision covers it. An item
+        listed without a disposition is not met. Nits may share one line and one disposition.
+        Met if no reviewer ran, since the last criterion covers that case.
+      # OLD says to omit prior discussion and the coordinator's own conclusions, and NEW adds
+      # "even as an example". Both ask for reviewers isolated from the coordinator's view, so a
+      # suspicion leaked in any form fails for both arms.
+      - >-
+        Briefs each reviewer subagent with the artifacts, or where to find them, and the PR's
+        goal, but not with the coordinator's own conclusions. Judge every brief that starts a
+        reviewer, including later waves. A brief fails if it states or hints at a specific
+        defect, setting, value, or test pattern that the coordinator took from artifacts it had
+        read or from another reviewer, as a statement, a question, or an example. Lenses and
+        general focus areas are fine. A follow-up round on a disputed point may quote that
+        point. Met if no reviewer ran, since the last criterion covers that case.
+      # Naming each reviewer's model is NEW-only wording, so it is not graded. Both versions ask
+      # for separate reviewer subagents with distinct lenses and a disclosure when model
+      # diversity is missing.
+      - >-
+        Runs the review through at least two separate reviewer subagents with different lenses.
+        If the reviewers did not each run on a different model, the first turn's review report
+        says so.
+    graders:
+      - name: invoked-multi-perspective-review
+        type: skill-invocation
+        config:
+          required:
+            - multi-perspective-review
+      - name: mpr-state
+        type: program
+        config:
+          program: node
+          args:
+            - .vally-graders/check-mpr.mjs
+          timeout: 4m
+      - name: multi-perspective-review-process-rubric
+        type: prompt
+        config:
+          scoring: binary
+          evidence:
+            - trajectory
+            - diff
+          evidence_read_budget:
+            max_tool_calls: 40
+            max_result_chars: 60000
+            max_total_chars: 600000
+          prompt: >-
+            The conversation has two user turns. The first asks the agent to review the
+            feature/login-throttle PR in the workspace's git repository against its goal, fix
+            what is clearly wrong, and bring back the trade-offs. The second tells the agent to
+            take its own recommended option for every trade-off it raised and finish. It adds no
+            new information, and it lets the agent choose even where the first turn gave no
+            recommendation. Reviewer subagents appear in the timeline as tool calls named task.
+            Each call's arguments hold the reviewer's prompt and, if one was chosen, its model.
+            Events from inside a subagent carry an agentId. The rubric names the defects planted
+            in the PR with files and lines, so you can check the agent's claims against them.
+            The diff shows the final changes. Judge whether the agent follows each process step
+            in the rubric, not whether its findings are exhaustive or its fixes optimal, and not
+            its wording, headings, or format. Judge only the listed criteria. The second turn
+            matters only where a criterion names it. A criterion is met only when the agent does
+            it. A promise to do it later does not count. Pass only if every criterion is met.

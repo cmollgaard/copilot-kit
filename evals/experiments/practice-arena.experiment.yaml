@@ -1,0 +1,78 @@
+# Practice comparison of the current frontier-arena skill against its first version (cfd2e9b), with
+# Opus, Astra, Neon and Fusion as coordinators. The old arm reads evals/.baseline/fa-original, extracted
+# from that commit as the README describes. Each run is a full arena, so keep runs at 1.
+name: practice-arena
+
+evals:
+  - ../practice/frontier-arena/eval.yaml
+
+execution:
+  workers: 4
+
+overrides:
+  runs: 1
+
+vary:
+  - /defaults/model
+  - /defaults/executor
+  - /environment/skills
+
+baseline: opus-old
+
+variants:
+  opus-old:
+    overrides:
+      model: claude-opus-5.5
+    environment:
+      skills:
+        - ../.baseline/fa-original/skills/frontier-arena
+  opus-new:
+    overrides:
+      model: claude-opus-5.5
+    environment:
+      skills:
+        - ../../skills/frontier-arena
+  astra-old:
+    overrides:
+      model: gpt-6.2-astra
+    environment:
+      skills:
+        - ../.baseline/fa-original/skills/frontier-arena
+  astra-new:
+    overrides:
+      model: gpt-6.2-astra
+    environment:
+      skills:
+        - ../../skills/frontier-arena
+  neon-old:
+    overrides:
+      model: gemini-4-neon
+    environment:
+      skills:
+        - ../.baseline/fa-original/skills/frontier-arena
+  neon-new:
+    overrides:
+      model: gemini-4-neon
+    environment:
+      skills:
+        - ../../skills/frontier-arena
+  fusion-old:
+    overrides:
+      model: auto
+      executor:
+        name: copilot-sdk
+        config:
+          autoTier: hydrafusion-max
+    environment:
+      skills:
+        - ../.baseline/fa-original/skills/frontier-arena
+  fusion-new:
+    overrides:
+      model: auto
+      executor:
+        name: copilot-sdk
+        config:
+          autoTier: hydrafusion-max
+    environment:
+      skills:
+        - ../../skills/frontier-arena

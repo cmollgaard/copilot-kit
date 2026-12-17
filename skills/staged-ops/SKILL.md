@@ -17,4 +17,4 @@ Diagnose and modify live environments in verified stages so reversible prep fini
 
 ## Done when
 
-Post-change live checks confirm the target behavior against the baseline, and remaining warnings or unverified manual checks are listed.
+Post-change live checks confirm the target behavior against the baseline. The final reply says what changed, how the live checks verified it, how to roll back each live change, and what remains unverified.

@@ -1,0 +1,82 @@
+# Practice comparison of the current process skills against an earlier revision (42bab5f), on Opus,
+# Astra, Neon and Fusion. Each eval is a realistic task with planted ground truth. The old arms read
+# evals/.baseline/skills, extracted from that revision as the README describes.
+name: practice
+
+evals:
+  - ../practice/blast-radius/eval.yaml
+  - ../practice/decision-research/eval.yaml
+  - ../practice/mine-session-patterns/eval.yaml
+  - ../practice/multi-perspective-review/eval.yaml
+  - ../practice/staged-ops/eval.yaml
+
+execution:
+  workers: 4
+
+overrides:
+  runs: 2
+
+vary:
+  - /defaults/model
+  - /defaults/executor
+  - /environment/skills
+
+baseline: opus-old
+
+variants:
+  opus-old:
+    overrides:
+      model: claude-opus-5.5
+    environment:
+      skills:
+        - ../.baseline/skills/${eval.parent}
+  opus-new:
+    overrides:
+      model: claude-opus-5.5
+    environment:
+      skills:
+        - ../../skills/${eval.parent}
+  astra-old:
+    overrides:
+      model: gpt-6.2-astra
+    environment:
+      skills:
+        - ../.baseline/skills/${eval.parent}
+  astra-new:
+    overrides:
+      model: gpt-6.2-astra
+    environment:
+      skills:
+        - ../../skills/${eval.parent}
+  neon-old:
+    overrides:
+      model: gemini-4-neon
+    environment:
+      skills:
+        - ../.baseline/skills/${eval.parent}
+  neon-new:
+    overrides:
+      model: gemini-4-neon
+    environment:
+      skills:
+        - ../../skills/${eval.parent}
+  fusion-old:
+    overrides:
+      model: auto
+      executor:
+        name: copilot-sdk
+        config:
+          autoTier: hydrafusion-max
+    environment:
+      skills:
+        - ../.baseline/skills/${eval.parent}
+  fusion-new:
+    overrides:
+      model: auto
+      executor:
+        name: copilot-sdk
+        config:
+          autoTier: hydrafusion-max
+    environment:
+      skills:
+        - ../../skills/${eval.parent}
