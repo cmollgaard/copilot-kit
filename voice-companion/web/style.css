@@ -49,6 +49,7 @@ main { display: grid; grid-template-columns: minmax(236px, 29%) minmax(0, 1fr); 
 .primary { padding-inline: 24px; background: var(--green); border-color: var(--green); color: white; }
 .primary:hover:enabled { background: #0a4337; border-color: #0a4337; }
 #notice, #fatal { padding: 12px 18px; border-radius: 12px; background: #dff0e6; color: #184e3f; font-size: 14px; }
+#recover { flex: none; }
 label { display: block; font-weight: 600; }
 textarea { resize: vertical; width: 100%; padding: 13px; margin: 10px 0 12px; min-height: 90px; display: block; }
 textarea::placeholder { color: #697d76; }

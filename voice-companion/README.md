@@ -23,8 +23,10 @@ Only named, non-archived sessions exposed over AHP appear. The companion uses th
 If the destination changes or becomes read-only, prepare a new preview.
 
 For a busy chat, confirmation queues a separate follow-up behind existing work. It never steers a turn or answers a pending request.
-Host acceptance confirms a turn or queue entry, not a reply. If delivery is uncertain, check the chat and copy the retained draft.
-The companion never retries automatically.
+Host acceptance confirms a turn or queue entry, not a reply.
+
+If the companion loses a response, select **Check status**. This reads the current state without sending another request to the chat.
+If delivery remains uncertain, check the chat and copy the retained draft before dismissing it. The companion never retries automatically.
 
 Select **Stop companion** or press **Ctrl+C** in the launcher. Closing the window alone does not stop the local service.
 Use a trusted machine. The controls run on loopback without a separate login.

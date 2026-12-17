@@ -1,6 +1,10 @@
 const $ = id => document.getElementById(id);
 const session = id => state.sessions.find(item => item.id === id);
-let state, busy;
+const needsHost = () => state.canConnect && (!state.connected || state.disconnected || !state.sessions.length);
+const waiting = {
+  connect: 'Reading session summaries...', confirm: 'Waiting for host confirmation...', review: 'Checking the destination chat...',
+};
+let state, busy, uncertainApproval;
 let unavailable = false;
 
 async function request(action, input = {}) {
@@ -8,6 +12,7 @@ async function request(action, input = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, revision: state?.revision, ...input }),
+    signal: AbortSignal.timeout(['state', 'health'].includes(action) ? 5_000 : 45_000),
   });
   return response.json();
 }
@@ -18,18 +23,21 @@ function notify(message, error = false) {
   $('notice').classList.toggle('error', error);
 }
 
-function lost() {
+function lost(message = 'Companion unavailable. Check status before trying again. Nothing retries automatically.') {
   unavailable = true;
-  $('fatal').hidden = false;
-  $('fatal').textContent = 'Companion unavailable. Copy any draft and check the chat before restarting.';
+  notify('');
+  $('fatal').hidden = $('recover').hidden = false;
+  $('fatal').textContent = message;
   if (state) lock();
 }
 
 async function act(action, input) {
-  if (busy || unavailable) return;
+  if (busy || (unavailable && action !== 'state')) return;
+  const recovering = unavailable;
   busy = true;
+  $('recover').disabled = true;
   if (state) lock();
-  notify(({ connect: 'Reading session summaries...', confirm: 'Waiting for confirmation...' })[action]);
+  notify(action === 'type' && state?.connected ? waiting.review : waiting[action]);
   try {
     const result = await request(action, input);
     if (action === 'stop' && result.stopped !== undefined) {
@@ -42,15 +50,27 @@ async function act(action, input) {
       state = undefined;
       return;
     }
+    const { activity } = result.state;
+    if (activity?.status === 'waiting') {
+      lost(`${waiting[activity.step] ?? 'Still working...'} Check again without repeating the request.`);
+      return;
+    }
+    unavailable = false;
+    $('fatal').hidden = $('recover').hidden = true;
+    const unchanged = recovering && state?.revision === result.state.revision;
     state = result.state;
     if (action === 'type' && $('text').value === input.text && (!result.error || state.preview)) $('text').value = '';
     if (action === 'cancel') $('text').value = '';
     render();
-    notify(state.preview?.error ? '' : result.error || state.notice, Boolean(result.error));
+    const error = result.error || (recovering && activity?.status === 'failed' && 'The last request failed. Nothing was retried.');
+    const notice = unchanged ? 'Status checked. No request was repeated.' : state.notice;
+    notify(state.preview?.error ? '' : error || notice, Boolean(error));
   } catch {
+    if (action === 'confirm') uncertainApproval = input.id;
     lost();
   } finally {
     busy = false;
+    $('recover').disabled = false;
     if (state) lock();
   }
 }
@@ -86,8 +106,9 @@ function render() {
   $('mode').className = `badge ${disconnected ? 'error' : connected ? 'live' : ''}`;
   $('mode').textContent = disconnected ? 'Host disconnected' : connected ? 'Live sessions'
     : unloaded ? 'Not connected' : 'Offline trial / No delivery';
-  $('recipient').textContent = unloaded ? 'Load VS Code sessions' : session(current)?.title ?? 'Choose a recipient';
-  $('detail').textContent = unloaded ? 'Connect to your local Agents window to choose a chat.'
+  $('recipient').textContent = needsHost() ? 'No live recipient' : session(current)?.title ?? 'Choose a recipient';
+  $('detail').textContent = unloaded ? 'Load VS Code sessions to choose a chat.'
+    : needsHost() ? 'Refresh sessions to find an available chat.'
     : session(current)?.detail ?? 'Set a TPM or switch to a session.';
   $('back').hidden = !tpm || current === tpm;
   $('source').textContent = disconnected ? 'List out of date. Refresh to reconnect.'
@@ -111,14 +132,16 @@ function render() {
     $('destination').textContent = target.title;
     $('destinationDetail').textContent = target.detail;
     $('chat').textContent = preview.chat ? `Chat: ${preview.chat}` : '';
-    $('delivery').classList.toggle('error', Boolean(preview.error) || disconnected);
+    const uncertain = Boolean(preview.id) && preview.id === uncertainApproval;
+    $('delivery').classList.toggle('error', Boolean(preview.error) || disconnected || uncertain);
     const followUp = preview.waiting ? 'Waiting for input. This queues a separate turn and does not answer the request.'
       : 'Queue a separate turn after existing work. It may start immediately if the chat becomes idle.';
-    $('delivery').textContent = preview.error ?? (disconnected ? 'Host disconnected. Copy your draft before discarding.'
+    $('delivery').textContent = preview.error ?? (uncertain ? 'Delivery unconfirmed. Check the chat before trying again.'
+      : disconnected ? 'Host disconnected. Copy your draft before discarding.'
       : !connected ? 'Simulation only. No message will leave the companion.'
       : `${preview.queued ? followUp : 'Start a turn, or queue it if the chat becomes busy.'} Preview expires in two minutes.`);
-    $('discard').textContent = preview.id ? 'Discard' : 'Dismiss draft';
-    $('confirm').hidden = !preview.id || disconnected;
+    $('discard').textContent = preview.id && !uncertain ? 'Discard' : 'Dismiss draft';
+    $('confirm').hidden = !preview.id || disconnected || uncertain;
     $('confirm').classList.toggle('live', connected);
     $('confirm').textContent = !connected ? 'Simulate delivery' : preview.queued ? 'Confirm queue' : 'Confirm send';
     return;
@@ -136,12 +159,13 @@ function render() {
 function lock() {
   const blocked = busy || unavailable;
   const navigating = Boolean(state.choices || state.preview);
-  const inactive = !state.sessions.length || state.disconnected;
+  const inactive = needsHost();
   for (const control of document.querySelectorAll('button, textarea, select')) control.disabled = blocked;
   for (const button of document.querySelectorAll('#sessions button, #tpm, #back')) {
     button.disabled = blocked || navigating || inactive;
   }
   $('connect').disabled = $('stop').disabled = blocked || navigating;
+  $('recover').disabled = busy;
   $('text').disabled ||= inactive;
   $('preview').disabled ||= inactive || !$('text').value.trim();
 }
@@ -162,6 +186,7 @@ $('discard').onclick = $('cancel').onclick = () => act('cancel');
 $('tpm').onchange = event => act('tpm', { id: event.target.value });
 $('back').onclick = () => act('type', { text: 'Back to TPM' });
 $('connect').onclick = () => act('connect');
+$('recover').onclick = () => act('state');
 $('stop').onclick = () => act('stop');
 for (const button of document.querySelectorAll('#examples button')) {
   button.onclick = () => act('type', { text: button.firstElementChild.textContent });
@@ -180,6 +205,6 @@ setInterval(async () => {
       lock();
     }
   } catch {
-    lost();
+    if (state === previous && !busy) lost();
   }
 }, 4000);

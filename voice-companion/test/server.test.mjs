@@ -39,6 +39,43 @@ test('HTTP errors and session views do not expose private URLs or raw integratio
   }
 });
 
+test('status during and after a failed confirmation does not repeat it or expose the draft', async t => {
+  const dispatch = Promise.withResolvers();
+  let attempts = 0;
+  const host = {
+    list: async () => [{ id: 'local', title: 'TPM' }],
+    review: async () => ({ label: 'Test chat' }),
+    send() { attempts++; return dispatch.promise; },
+    async close() {},
+  };
+  const app = new Companion({ host });
+  const { origin, close } = await serve(app);
+  t.after(close);
+  const post = async action => {
+    const response = await fetch(`${origin}/api`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ action }),
+    });
+    return response.json();
+  };
+  await app.act('connect', { revision: 0 });
+  const { preview } = await app.act('type', { revision: 1, text: 'Private draft' });
+  const confirmation = app.act('confirm', { revision: 2, id: preview.id });
+  const pending = await post('health');
+  assert.deepEqual(pending.activity, { step: 'confirm', status: 'waiting' });
+  assert.doesNotMatch(JSON.stringify(pending), /Private draft/);
+  assert.equal((await post('state')).state.preview.id, undefined);
+  dispatch.reject(new Error('Private detail'));
+  await assert.rejects(confirmation);
+  const failed = await post('health');
+  assert.deepEqual(failed.activity, { step: 'confirm', status: 'failed' });
+  assert.doesNotMatch(JSON.stringify(failed), /Private/);
+  const { state } = await post('state');
+  assert.equal(state.preview.text, 'Private draft');
+  assert.equal(state.preview.id, undefined);
+  assert.equal(state.revision, 3);
+  assert.equal(attempts, 1);
+});
+
 test('Stop protects pending work and surfaces cleanup failures without exposing details', async t => {
   const host = {
     list: async () => [{ id: 'design', title: 'Design' }],

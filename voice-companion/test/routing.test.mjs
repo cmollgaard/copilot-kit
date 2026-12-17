@@ -68,6 +68,27 @@ test('a live launch never routes to the example TPM before loading or after disc
   await assert.rejects(type(app, 'Tell TPM: hello'), /Load VS Code/);
   await assert.rejects(act(app, 'connect'), /Unavailable/);
   await assert.rejects(type(app, 'Tell TPM: hello'), /Load VS Code/);
+  app.host.list = async () => [];
+  await act(app, 'connect');
+  await assert.rejects(type(app, 'Tell TPM: hello'), /no available sessions/i);
+  assert.equal(app.view().preview, undefined);
+});
+
+test('disconnecting blocks stale recipients and consumes an outstanding approval without dispatch', async () => {
+  const host = {
+    list: async () => [{ id: 'local', title: 'TPM' }],
+    review: async () => ({ label: 'Test chat' }),
+    send: async () => assert.fail('Unexpected send'),
+  };
+  const app = new Companion({ host });
+  await act(app, 'connect');
+  const { preview } = await type(app, 'Hold this draft');
+  host.disconnected = true;
+  await assert.rejects(act(app, 'confirm', { id: preview.id }), /disconnected/);
+  assert.equal(app.view().preview.text, 'Hold this draft');
+  assert.equal(app.view().preview.id, undefined);
+  await act(app, 'cancel');
+  await assert.rejects(type(app, 'Another message'), /disconnected/);
   assert.equal(app.view().preview, undefined);
 });
 
