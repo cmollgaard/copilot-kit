@@ -37,15 +37,19 @@ internal sealed class Overlay : Form
         return Run(args, () => new Microphone(), ShortcutHeld, null);
     }
 
-    internal static int Run(string[] args, Func<IRecording> recorder, Func<bool> held, Action<Overlay> check)
+    internal static int Run(string[] args, Func<IRecording> recorder, Func<bool> held, Action<Overlay> check,
+        bool isolated = false)
     {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using (var form = new Overlay(recorder, held))
         {
-            if (!RegisterHotKey(form.Handle, HotkeyId, ControlAltNoRepeat, (int)Keys.Space)) return 2;
-            form.registered = true;
+            if (check == null || !isolated)
+            {
+                if (!RegisterHotKey(form.Handle, HotkeyId, ControlAltNoRepeat, (int)Keys.Space)) return 2;
+                form.registered = true;
+            }
             Application.ThreadException += (sender, e) => form.Fail();
             form.BeginInvoke(new Action(() => form.LoadPage(args[0] + "/#overlay", args[1], check)));
             Task.Run(() => {
@@ -147,8 +151,11 @@ internal sealed class Overlay : Form
             case "ready":
                 Ready = true;
                 Arm(false);
-                tray.Visible = true;
-                Console.WriteLine("Voice companion ready | Ctrl+Alt+Space | Mic disabled | Right-click the tray icon to quit.");
+                if (registered)
+                {
+                    tray.Visible = true;
+                    Console.WriteLine("Voice companion ready | Ctrl+Alt+Space | Mic disabled | Right-click the tray icon to quit.");
+                }
                 break;
             case "allow": available = true; break;
             case "block": available = false; break;

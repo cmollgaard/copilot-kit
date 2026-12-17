@@ -2,24 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { examples, findDefault, parseTyped, resolveIntent, UserError } from './routing.mjs';
 
 export class Companion {
-  sessions = examples;
-  current = 'lead';
-  tpm = 'lead';
   connected = false;
   revision = 0;
-  busy = false;
   notice = '';
 
   constructor({ host, voice, defaultName = 'TPM' } = {}) {
     this.host = host;
     this.voice = voice;
     this.defaultName = defaultName;
+    this.sessions = host ? [] : examples;
+    this.current = this.tpm = host ? null : 'lead';
   }
+
+  get busy() { return this.activity?.status === 'waiting'; }
 
   view() {
     const { revision, current, tpm, connected, notice, draft, pending, voice } = this;
     return {
       revision, current, tpm, connected, notice,
+      activity: this.activity && { ...this.activity },
       disconnected: connected && this.host.disconnected,
       canConnect: Boolean(this.host), localEditors: Boolean(this.host?.localEditors), canRecord: Boolean(voice),
       canPublish: Boolean(voice?.canPublish), published: Boolean(voice?.published),
@@ -38,19 +39,19 @@ export class Companion {
     if (this.busy || input.revision !== this.revision) {
       throw new UserError('The companion changed. Refresh before continuing.');
     }
-    this.busy = true;
+    this.activity = { step: 'command', status: 'waiting' };
     this.revision++;
     this.notice = '';
     try {
       await this.update(action, input);
+      this.activity.status = 'done';
       return this.view();
     } catch (error) {
+      this.activity.status = 'failed';
       if (this.draft && !this.draft.id && !this.draft.error) {
         this.draft.error = error instanceof UserError ? error.message : 'Check the chat before trying again.';
       }
       throw error;
-    } finally {
-      this.busy = false;
     }
   }
 
@@ -61,6 +62,7 @@ export class Companion {
       return;
     }
     if (action === 'confirm') {
+      this.activity.step = 'confirm';
       const draft = this.draft;
       if (!draft?.id || input.id !== draft.id) {
         throw new UserError('Preview expired. Prepare a new one.');
@@ -68,7 +70,8 @@ export class Companion {
       // Consume the approval before I/O, keeping a read-only copy if the acknowledgement is lost.
       draft.id = undefined;
       if (Date.now() >= draft.expires) throw new UserError('Preview expired. Prepare a new one.');
-      if (this.connected) {
+      if (this.host) {
+        if (!this.connected || this.host.disconnected) throw new UserError('Host disconnected. Check the chat before trying again.');
         const delivery = await this.host.send(draft.session, draft.chat, draft.text);
         if (delivery === 'queued') this.notice = `Host confirmed a queued follow-up for ${draft.session.title}.`;
         else if (delivery === 'started') this.notice = `Host accepted the turn for ${draft.session.title}.`;
@@ -81,6 +84,7 @@ export class Companion {
     }
     if (this.draft) throw new UserError('Confirm or discard the current preview first.');
     if (action === 'connect' && this.host && !this.pending) {
+      this.activity.step = 'connect';
       const list = await this.host.list();
       const has = id => list.some(s => s.id === id);
       this.tpm = this.connected ? (has(this.tpm) ? this.tpm : null) : findDefault(list, this.defaultName);
@@ -92,9 +96,15 @@ export class Companion {
       return;
     }
     if (action === 'publish' && this.voice?.canPublish && !this.pending) {
+      this.activity.step = 'publish';
       await this.voice.publish();
       this.notice = 'Separate session published locally. Use Stop companion to withdraw it.';
       return;
+    }
+    if (this.host) {
+      if (!this.connected) throw new UserError(this.host.localEditors ? 'Load VS Code sessions first.' : 'Load AHP sessions first.');
+      if (this.host.disconnected) throw new UserError('Host disconnected. Refresh the session list.');
+      if (!this.sessions.length) throw new UserError('The host lists no available sessions. Refresh the session list.');
     }
     if ((action === 'tpm' || action === 'switch') && !this.pending) {
       const session = this.sessions.find(s => s.id === input.id);
@@ -109,6 +119,7 @@ export class Companion {
     if (action === 'type' && typeof input.text === 'string') {
       intent = parseTyped(input.text, this.sessions, this.pending);
     } else if (action === 'voice' && this.voice) {
+      this.activity.step = 'voice';
       const menu = this.pending?.choices ?? this.sessions;
       intent = await this.voice.interpret(input, menu.map(s => s.title), Boolean(this.pending));
     } else {
@@ -120,6 +131,7 @@ export class Companion {
     if (result.draft) {
       this.draft = result.draft;
       if (this.connected) {
+        this.activity.step = 'review';
         const { session } = this.draft;
         this.draft.chat = await this.host.review(session);
         // The SDK can resolve a provisional catalog title on first subscription.

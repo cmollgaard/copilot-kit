@@ -65,7 +65,9 @@ export async function runDesktop(origin, check = false) {
   const exe = await build(check);
   const profile = await mkdtemp(join(tmpdir(), 'kit-voice-webview-'));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^VOICE_/i.test(key)));
-  const child = spawn(exe, [origin, profile], { env, stdio: ['pipe', 'inherit', 'inherit'] });
+  const args = [origin, profile];
+  if (check && process.argv.includes('--isolated')) args.push('--isolated');
+  const child = spawn(exe, args, { env, stdio: ['pipe', 'inherit', 'inherit'] });
   const stop = () => child.stdin.end();
   process.once('SIGINT', stop);
   try {

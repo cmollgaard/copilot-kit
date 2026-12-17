@@ -47,6 +47,49 @@ test('only an opted-in still and names accompany a clip in a fresh, tool-free As
   assert.equal(messages.length, 2);
 });
 
+test('a late interpreter session is cleaned up without uploading after the deadline', async t => {
+  const voice = new Voice();
+  const creating = Promise.withResolvers(), opened = Promise.withResolvers(), deleted = Promise.withResolvers();
+  let uploads = 0;
+  voice.client = {
+    createSession() { creating.resolve(); return opened.promise; },
+    async deleteSession(id) { deleted.resolve(id); },
+  };
+  const app = new Companion({ voice });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const request = app.act('voice', { revision: 0, audio });
+  await creating.promise;
+  const failure = assert.rejects(request, /timed out/);
+  t.mock.timers.tick(65_001);
+  await failure;
+  assert.equal(app.busy, false);
+  const { preview } = await app.act('type', { revision: 1, text: 'Use typing instead' });
+  opened.resolve({
+    sessionId: 'late', async sendAndWait() { uploads++; }, async abort() {}, async disconnect() {},
+  });
+  assert.equal(await deleted.promise, 'late');
+  assert.equal(uploads, 0);
+  assert.deepEqual(app.view().preview, preview);
+});
+
+test('a timed-out SDK wait stops only the private interpreter, with no automatic retry', async () => {
+  const voice = new Voice();
+  const calls = [];
+  voice.client = {
+    async createSession() {
+      return {
+        sessionId: 'interpreter',
+        async sendAndWait() { calls.push('send'); throw new Error('Timeout after 60000ms waiting for session.idle'); },
+        async abort() { calls.push('abort'); },
+        async disconnect() { calls.push('disconnect'); },
+      };
+    },
+    async deleteSession(id) { calls.push(`delete ${id}`); },
+  };
+  await assert.rejects(voice.interpret({ audio }, [], false), /timed out/);
+  assert.deepEqual(calls, ['send', 'abort', 'disconnect', 'delete interpreter']);
+});
+
 test('publication is local and withdraws exactly the published session before stopping the SDK', async () => {
   const voice = new Voice({ port: 12345, token: 'x'.repeat(32) });
   const cleanup = [];

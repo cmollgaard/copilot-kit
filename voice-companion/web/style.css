@@ -61,7 +61,9 @@ textarea::placeholder { color: #697d76; }
 aside.panel { grid-row: 1; grid-column: 1; padding: 21px; }
 aside p { margin-top: 6px; }
 #count { padding: 2px 9px; }
-#connect, #publish { margin-top: 12px; width: 100%; }
+#connect { margin-bottom: 14px; width: 100%; }
+#publish { margin-top: 12px; width: 100%; }
+#recover { flex: none; margin-right: 10px; }
 #sessions { margin: 15px -8px 18px; padding-bottom: 8px; max-height: 340px; overflow-y: auto; }
 #sessions, #choices { display: grid; gap: 5px; }
 .session { border-color: transparent; text-align: left; display: flex; gap: 10px; align-items: center; padding: 10px; min-width: 0; }
@@ -118,7 +120,7 @@ footer { padding: 20px 3px; font-size: 12px; flex-wrap: wrap; }
 .compact .logo { width: 24px; height: 24px; }
 .compact h1 { font-size: 15px; }
 .compact .badge { font-size: 11px; padding: 4px 9px; }
-.compact :is(aside, #command, #examples, #foot) { display: none; }
+.compact :is(aside, #command, #examples, #foot, #connect.quiet) { display: none; }
 .compact .stage { gap: 0; }
 .compact .recipient, .compact .panel { border-radius: 0; box-shadow: none; border: none; min-height: auto; padding: 14px 16px; }
 .compact .recipient { flex-wrap: nowrap; }

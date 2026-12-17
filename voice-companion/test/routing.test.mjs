@@ -68,6 +68,27 @@ test('unknown or incomplete routing commands never fall through to the current c
   await assert.rejects(act(app, 'connect'), UserError);
 });
 
+test('a live launch cannot route to examples or upload a clip before it has sessions', async () => {
+  let calls = 0;
+  const host = { localEditors: true, list: async () => { throw new UserError('No host'); } };
+  const app = new Companion({ host, voice: { interpret: async () => { calls++; } } });
+  assert.deepEqual(app.view().sessions, []);
+  assert.equal(app.view().current, null);
+  assert.equal(app.view().tpm, null);
+  await assert.rejects(type(app, 'Tell TPM: hello'), /Load VS Code/);
+  await assert.rejects(act(app, 'connect'), /No host/);
+  await assert.rejects(act(app, 'voice'), /Load VS Code/);
+  host.list = async () => [];
+  await act(app, 'connect');
+  await assert.rejects(act(app, 'voice'), /no available sessions/i);
+  host.list = async () => [{ id: 'actual', title: 'TPM' }];
+  await act(app, 'connect');
+  host.disconnected = true;
+  await assert.rejects(act(app, 'voice'), /disconnected/i);
+  assert.equal(calls, 0);
+  assert.equal(app.view().preview, undefined);
+});
+
 test('live preview binds the chosen session, chat and text and is single use even on failure', async () => {
   const list = [{ id: 'x', title: 'Lead' }, { id: 'y', title: 'Lead' }];
   const sent = [];

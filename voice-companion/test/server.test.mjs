@@ -40,6 +40,32 @@ test('HTTP errors and session views do not expose private URLs or raw integratio
   }
 });
 
+test('checking status during and after a failed interpretation does not repeat it or expose content', async t => {
+  const clip = Promise.withResolvers();
+  let calls = 0;
+  const app = new Companion({ voice: {
+    interpret() { calls++; return clip.promise; },
+    async close() {},
+  } });
+  const { origin, close } = await serve(app);
+  t.after(close);
+  const health = async () => {
+    const response = await fetch(`${origin}/api`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"action":"health"}',
+    });
+    return response.json();
+  };
+  const pending = app.act('voice', { revision: 0, audio: 'private-clip' });
+  assert.deepEqual((await health()).activity, { step: 'voice', status: 'waiting' });
+  clip.reject(new Error('private failure'));
+  await assert.rejects(pending);
+  const failed = await health();
+  assert.deepEqual(failed.activity, { step: 'voice', status: 'failed' });
+  assert.doesNotMatch(JSON.stringify(failed), /private/);
+  assert.equal(app.revision, 1);
+  assert.equal(calls, 1);
+});
+
 test('Stop protects pending work and surfaces cleanup failures without exposing details', async t => {
   const voice = { close: async () => { throw new Error('private failure'); } };
   const app = new Companion({ voice });

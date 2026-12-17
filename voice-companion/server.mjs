@@ -77,7 +77,9 @@ export async function serve(app) {
       const input = await body(req);
       if (!server.listening) throw new UserError('The companion is stopping.');
       if (input.action === 'health') {
-        return res.end(JSON.stringify({ disconnected: app.host?.disconnected, published: app.voice?.published }));
+        return res.end(JSON.stringify({
+          disconnected: app.host?.disconnected, published: app.voice?.published, activity: app.activity,
+        }));
       }
       if (input.action === 'stop') {
         if (app.busy || app.draft || app.pending || app.revision !== input.revision) {

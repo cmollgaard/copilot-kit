@@ -163,7 +163,7 @@ async function send(client, session, preview, subscription, text) {
 
 function hostError(error) {
   return error instanceof UserError ? error :
-    new UserError('AHP request failed. Check the forwarded endpoint, authorization and session access.');
+    new UserError('AHP request failed. Check the Agent Host and session access.');
 }
 
 export function createHosts(endpoints = {}, discover = discoverEditors) {

@@ -90,26 +90,48 @@ export class Voice {
 
   async interpret(input, titles, choosing) {
     const message = request(input, titles, choosing);
-    let session;
-    try {
+    const timeout = new UserError('Astra timed out. Nothing was sent to a chat. Your clip is still available.');
+    let timer, expired = false;
+    // The SDK's response timeout does not cover startup, session creation or cleanup.
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(timeout);
+      }, 65_000);
+    });
+    const run = async () => {
       await this.start();
+      if (expired) throw timeout;
+      const client = this.client;
       // Each clip gets a new context. A later request cannot reattach an earlier window or recording.
-      session = await this.client.createSession({
+      const session = await client.createSession({
         ...sessionOptions(this.workspace), systemMessage: { mode: 'replace', content: instructions },
       });
-      const reply = await session.sendAndWait(message, 60_000);
-      return JSON.parse(reply?.data.content);
-    } catch (cause) {
-      throw new UserError('Astra could not interpret the clip. Check Copilot sign-in, model access and native audio support.', { cause });
-    } finally {
-      if (session) {
+      try {
+        if (expired) throw timeout;
+        const reply = await Promise.race([session.sendAndWait(message, 60_000), deadline]).catch(async cause => {
+          if (cause !== timeout && !/^Timeout after \d+ms waiting for/.test(cause?.message)) throw cause;
+          // A timed-out wait does not stop work in this private interpreter session.
+          await session.abort();
+          throw timeout;
+        });
+        return JSON.parse(reply?.data.content);
+      } finally {
         try {
           await session.disconnect();
-          await this.client.deleteSession(session.sessionId);
-        } catch {
-          throw new UserError('Could not clear the temporary voice session. Stop the companion with Ctrl+C.');
+          await client.deleteSession(session.sessionId);
+        } catch (cause) {
+          throw new UserError('Could not clear the temporary voice session. Save any draft before quitting.', { cause });
         }
       }
+    };
+    try {
+      return await Promise.race([run(), deadline]);
+    } catch (cause) {
+      if (cause instanceof UserError) throw cause;
+      throw new UserError('Astra could not interpret the clip. Check Copilot sign-in, model access and native audio support.', { cause });
+    } finally {
+      clearTimeout(timer);
     }
   }
 

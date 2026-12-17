@@ -17,6 +17,10 @@
     <h1>Voice companion</h1>
     <span id="mode" class="badge">Starting</span>
   </header>
+  <div class="row">
+    <p id="fatal" role="alert" hidden></p>
+    <button id="recover" class="quiet" hidden>Check status</button>
+  </div>
   <main hidden>
     <section class="stage" aria-label="Compose">
       <div class="recipient">
@@ -42,6 +46,7 @@
           </div>
         </section>
         <div id="compose">
+          <button id="connect" class="primary" hidden>Load AHP sessions</button>
           <section id="shortcut" hidden aria-live="polite">
             <div class="row">
               <strong id="micState">Microphone disabled</strong>
@@ -99,7 +104,6 @@
     <aside class="panel">
       <div class="row"><h2>Sessions</h2><span id="count"></span></div>
       <p id="source"></p>
-      <button id="connect" class="quiet" hidden>Load AHP sessions</button>
       <nav id="sessions" aria-label="Switch session"></nav>
       <label for="tpm">Default TPM</label>
       <select id="tpm"></select>
@@ -117,6 +121,5 @@
     <button class="quiet" id="hide" hidden>Hide</button>
     <button class="quiet" id="stop">Stop companion</button>
   </footer>
-  <p id="fatal" role="alert" hidden></p>
 </body>
 </html>

@@ -11,15 +11,17 @@ Double-click `overlay.cmd` or run this from the repository root:
 ```
 
 The first launch downloads pinned packages from npm and NuGet. It uses the Windows .NET Framework compiler and Edge WebView2 Runtime.
-The companion starts hidden with the microphone disabled and example sessions selected.
+The companion starts hidden with the microphone disabled and no recipient. For local routing, open the VS Code Agents window first.
 
-1. In VS Code or another app, press **Ctrl+Alt+Space**. Release, then select **Enable mic**. The overlay hides.
-2. Hold **Ctrl+Alt+Space** again. Wait for **Recording** and say "Tell Design to review the layout".
-3. Release any shortcut key. Play the clip locally or select **Discard clip** to hide the overlay.
-4. To try interpretation, select **Interpret with Astra**. Review the recipient and text. Examples can only simulate delivery.
+1. In any app, press and release **Ctrl+Alt+Space**. Select **Load VS Code sessions**.
+2. Check for **Live sessions** and the right recipient. Select **Enable mic**. The overlay hides.
+3. Hold **Ctrl+Alt+Space**. Wait for **Recording** and say "Tell TPM to review the layout".
+4. Release any shortcut key. Play the clip locally or select **Discard clip**.
+5. Select **Interpret with Astra**. Check the destination and text before you confirm.
 
 The shortcut works across apps without switching focus. Recording stops after 30 seconds. Release never uploads the clip.
 The overlay stays open for a decision, then hides. Choose **Sessions & typing** to open the full controls.
+If you recorded first, load sessions from the clip review. The companion keeps the clip locally until you approve interpretation.
 
 Right-click the **Voice companion** icon in the notification area or its overflow menu.
 Choose **Disable microphone** to disarm or **Quit voice companion** to release the shortcut. **Hide** keeps the shortcut active.
@@ -27,15 +29,19 @@ If Windows reports a shortcut conflict, quit the other instance or free the shor
 
 ## Interpret a clip
 
-Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Interpretation can consume credits even with examples.
+Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Each interpretation can consume credits.
 
 1. Before interpretation, optionally select **Add a window still** and review the single frame.
 2. To help match spoken names, optionally include the listed session names.
 3. Select **Interpret with Astra** to send the WAV and any selected still or names to Copilot.
 4. If two names match, hold again and say the number. Each clip needs separate approval.
 
-The companion sends native audio without a speech-to-text step. It deletes the temporary, tool-free SDK session after each interpretation.
+The companion sends native audio without a speech-to-text step. It removes the temporary, tool-free SDK session after each interpretation.
 Quit normally to remove the temporary profile. Copilot service retention policies still apply.
+
+If interpretation fails or times out, the clip stays available to replay, discard or submit again.
+If the companion loses a response, select **Check status**. This reads the current state without resending anything.
+**Hide** preserves your work. Quitting or reloading the page loses any local recording.
 
 For a browser window without a global shortcut, run `.\voice-companion\start.cmd --live`.
 Use current Edge or Chrome. Hold the microphone button and speak after recording starts.
@@ -75,8 +81,8 @@ Never put connection details in this repository or shell history.
 For a Dev Tunnel, authenticate and forward the endpoint to loopback first. The companion does not open tunnels or negotiate separate host sign-ins.
 Use a trusted machine and trusted endpoints. The app serves its controls on loopback, not behind a separate login.
 
-1. In **Sessions & typing** or the live browser, select **Load VS Code sessions** or **Load AHP sessions**.
-2. Choose **Default TPM** if needed. Check the host label and session code, especially for duplicate titles.
+1. In the overlay or live browser, select **Load VS Code sessions** or **Load AHP sessions**.
+2. In **Sessions & typing**, choose **Default TPM** if needed. Check the host label and session code for duplicate titles.
 3. Type or speak a command. Check the recipient, chat and exact text within two minutes.
 4. Select **Confirm send** or **Confirm queue**. Speech cannot confirm. The chat receives text, never the recording or still.
 
@@ -100,6 +106,10 @@ A forced exit can leave a temporary profile and catalog entry behind.
 
 ## Check with synthetic input
 
-Quit the overlay first. From `voice-companion`, run `npm.cmd ci --ignore-scripts` and `npm.cmd test` for the local SDK and AHP fixtures.
-Run `npm.cmd run test:overlay` for the desktop check. It needs the shortcut and briefly displays example sessions.
-It registers the real Windows shortcut and simulates press and release with silent audio. Neither check uses your devices or account.
+From `voice-companion`, run `npm.cmd test` for the local SDK and AHP fixtures.
+If dependencies are missing, run `npm.cmd ci --ignore-scripts` while the overlay is closed.
+
+Run `npm.cmd run test:overlay -- --isolated` to check the overlay alongside an existing instance.
+It uses silent audio and fake sessions to check clip review, connection recovery and failed interpretation.
+With the overlay closed, omit `-- --isolated` to test shortcut registration and release too.
+Neither check uses a microphone, captures a window or calls a paid model.
