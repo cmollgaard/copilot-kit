@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Session companion</title>
+  <title>Voice companion</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.mjs"></script>
@@ -14,7 +14,7 @@
       <rect width="38" height="38" rx="12" fill="#174c41"/>
       <path d="M9 17v4m5-10v16m5-12v8m5-15v22m5-14v6" stroke="#bdf6d1" stroke-width="2.6" stroke-linecap="round"/>
     </svg>
-    <h1>Session companion</h1>
+    <h1>Voice companion</h1>
     <span id="mode" class="badge">Starting</span>
   </header>
   <div class="row">
@@ -46,6 +46,18 @@
           </div>
         </section>
         <div id="compose">
+          <button id="connect" class="primary" hidden>Load AHP sessions</button>
+          <section id="shortcut" hidden aria-live="polite">
+            <div class="row">
+              <strong id="micState">Microphone disabled</strong>
+              <button class="primary" id="arm">Enable mic + auto-send</button>
+            </div>
+            <p id="shortcutHint"></p>
+            <label class="check" id="singleKey">
+              <input type="checkbox" id="f8">
+              <span>Also use F8 while enabled. This takes F8 away from other apps.</span>
+            </label>
+          </section>
           <section id="clarify" hidden aria-labelledby="which">
             <div class="row">
               <h2 id="which">Which session?</h2>
@@ -53,6 +65,28 @@
             </div>
             <p id="pendingText"></p>
             <div id="choices"></div>
+          </section>
+          <section id="microphone" hidden>
+            <button id="hold" class="hold" aria-label="Hold to talk" aria-pressed="false">
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="13" rx="3"/>
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/>
+              </svg>
+              <span id="holdLabel">Hold to talk</span>
+            </button>
+            <p id="micHint">Mic off. Hold the button or focus it and hold Space. Limit 30 seconds.</p>
+          </section>
+          <section id="clip" hidden aria-labelledby="clipHeading">
+            <div class="row">
+              <h2 id="clipHeading">Review recording</h2>
+              <button id="drop" class="quiet">Discard clip</button>
+            </div>
+            <audio id="playback" controls aria-label="Local recording"></audio>
+            <label class="check"><input id="names" type="checkbox"><span id="namesLabel">Include session names for matching</span></label>
+            <button id="snapshot" class="quiet">Add a window still</button>
+            <img id="still" alt="Window still to include with this clip" hidden>
+            <p id="consent"></p>
+            <button id="interpret" class="primary">Interpret with Astra</button>
           </section>
           <form id="command" autocomplete="off">
             <label id="prompt" for="text">Type a command</label>
@@ -74,15 +108,21 @@
     <aside class="panel">
       <div class="row"><h2>Sessions</h2><span id="count"></span></div>
       <p id="source"></p>
-      <button id="connect" class="primary" hidden>Load VS Code sessions</button>
       <nav id="sessions" aria-label="Switch session"></nav>
       <label for="tpm">Default TPM</label>
       <select id="tpm"></select>
       <p>Changing the default also switches your current recipient.</p>
+      <details id="hosting" hidden>
+        <summary>Publish a local session</summary>
+        <p>Open a separate, empty text session on loopback. Authorized clients can start paid turns. No recordings or stills.</p>
+        <button id="publish" class="quiet">Publish locally</button>
+      </details>
     </aside>
   </main>
   <footer>
     <span id="foot"></span>
+    <button class="quiet" id="viewMode" hidden>Sessions</button>
+    <button class="quiet" id="hide" hidden>Hide</button>
     <button class="quiet" id="stop">Stop companion</button>
   </footer>
 </body>

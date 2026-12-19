@@ -7,7 +7,7 @@ import { WebSocket } from 'ws';
 import { ActionType, MessageKind, PendingMessageKind, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { AhpClient } from '@microsoft/agent-host-protocol/client';
 import { WebSocketTransport } from '@microsoft/agent-host-protocol/ws';
-import { UserError } from './routing.mjs';
+import { findDefault, UserError } from './routing.mjs';
 
 const timeout = 10_000;
 // AHP SessionStatus is a compile-time const enum, not a JavaScript export.
@@ -23,7 +23,7 @@ function loopback(value) {
   const url = URL.canParse(value) && new URL(value);
   if (!['ws:', 'wss:'].includes(url.protocol) || !['127.0.0.1', '[::1]'].includes(url.hostname) ||
       url.username || url.password || url.hash) {
-    throw new UserError('Use a loopback AHP WebSocket URL.');
+    throw new UserError('Use a loopback AHP WebSocket URL. Forward an authenticated remote connection first.');
   }
   return url;
 }
@@ -163,7 +163,7 @@ async function send(client, session, preview, subscription, text) {
 
 function hostError(error) {
   return error instanceof UserError ? error :
-    new UserError('AHP request failed. Check the local Agent Host and session access.');
+    new UserError('AHP request failed. Check the Agent Host and session access.');
 }
 
 export function createHosts(endpoints = {}, discover = discoverEditors) {
@@ -198,7 +198,7 @@ export function createHosts(endpoints = {}, discover = discoverEditors) {
     return list(connection);
   }
 
-  // Never reconnect between selection, preview and approval.
+  // Never reconnect between selection, preview and approval, even if a forward is rebound.
   async function withSession(session, operation) {
     const connection = connections.get(session.clientId);
     if (connection?.client.connectionState.status !== 'connected') throw new UserError('Host disconnected. Refresh the list.');
@@ -227,7 +227,13 @@ export function createHosts(endpoints = {}, discover = discoverEditors) {
         throw hostError(error);
       }
     },
-    review: session => withSession(session, async client => {
+    review: (session, { automatic = false, named = false } = {}) => withSession(session, async client => {
+      if (automatic) {
+        // Recheck the live catalog without reconnecting or changing the user's numbered choices.
+        const live = (await Promise.all([...connections.values()].map(list))).flat();
+        if (!live.some(s => s.id === session.id && s.clientId === session.clientId && s.title === session.title) ||
+            (named && findDefault(live, session.title) !== session.id)) throw new UserError(unavailable);
+      }
       const target = await destination(client, session);
       return withChat(client, target, chat => chat);
     }),

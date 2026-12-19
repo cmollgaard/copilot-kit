@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { Companion } from '../companion.mjs';
+import { UserError } from '../routing.mjs';
+import { serve } from '../server.mjs';
+import { Voice } from '../voice.mjs';
+import { header, sampleRate } from '../web/wave.mjs';
+import { runDesktop } from './launch.mjs';
+
+// The desktop synthesizes these utterances locally. Stub only the model replies and destination.
+const replies = [
+  ['message', '', 'Check'],
+  ['tell', 'Design', 'Review the plan'],
+  ['switch', 'Design', '', 'discard'],
+  ['tell', 'Build', 'Check the release'],
+  ['choose', '2', '', 'discard'],
+  ['tell', 'Build', 'Do not discard the patch'],
+  ['choose', '2', ''],
+  ['message', '', 'An unclear ending', 'unclear'],
+  ['message', '', 'Only once'],
+];
+const deliveries = [];
+const voice = new Voice();
+voice.client = {
+  async createSession() {
+    return {
+      async sendAndWait(request) {
+        assert.equal(request.attachments.length, 1);
+        const [audio] = request.attachments;
+        assert.equal(audio.mimeType, 'audio/wav');
+        const clip = Buffer.from(audio.data, 'base64');
+        const samples = (clip.length - 44) / 2;
+        assert.ok(samples >= sampleRate && clip.subarray(44).some(Boolean));
+        assert.deepEqual(clip.subarray(0, 44), Buffer.from(header(samples)));
+        assert.ok(request.responseSchema.required.includes('ending'));
+        assert.doesNotMatch(request.prompt, /Fixture only|Build Web/);
+        const [kind, target, text, ending = 'clear'] = replies.shift();
+        if (text === 'Check') assert.equal(samples, sampleRate);
+        return { data: { content: JSON.stringify({ kind, target, text, ending }) } };
+      },
+      async disconnect() {},
+    };
+  },
+  async deleteSession() {},
+  async stop() { return []; },
+};
+let loads = 0;
+const service = await serve(new Companion({
+  desktop: true, voice,
+  host: {
+    localEditors: true, disconnected: false,
+    async list() {
+      loads++;
+      return ['TPM', 'Design', 'Build Windows', 'Build Web'].map(title =>
+        ({ id: title, title, clientId: 'local', detail: 'Fixture only' }));
+    },
+    async review(session) {
+      return {
+        clientId: session.clientId, sessionTitle: session.title, resource: `fixture:${session.id}`,
+        label: 'Fixture chat', queued: session.title === 'Build Web',
+      };
+    },
+    async send(session, chat, text) {
+      assert.equal(chat.resource, `fixture:${session.id}`);
+      deliveries.push([session.title, text]);
+      if (text === 'Only once') throw new UserError('Delivery unconfirmed. Check the chat.');
+      return chat.queued ? 'queued' : 'started';
+    },
+    async close() {},
+  },
+}));
+try {
+  await runDesktop(service.origin, true);
+  assert.equal(loads, 1);
+  assert.equal(replies.length, 0);
+  assert.deepEqual(deliveries, [
+    ['TPM', 'Check'], ['Design', 'Review the plan'], ['Build Web', 'Do not discard the patch'], ['TPM', 'Only once'],
+  ]);
+  console.log('Generated speech passed through WebView. Fake model and host only, no devices or retries.');
+} finally {
+  await service.close();
+}

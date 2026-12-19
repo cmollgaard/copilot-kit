@@ -12,7 +12,7 @@ const session = 'ahp-session:/s1';
 const other = { resource: 'ahp-chat:/a', title: 'Other chat', status: 1 };
 const chosen = { resource: 'ahp-chat:/b', title: 'Release', status: 33 };
 
-async function fixture(t, pipe) {
+async function fixture(t, { pipe, voice } = {}) {
   const server = createServer();
   const listener = new WebSocketServer({ server });
   server.listen(pipe ?? { host: '127.0.0.1', port: 0 });
@@ -30,9 +30,9 @@ async function fixture(t, pipe) {
     endpoint: { type: 'socket', path: pipe },
   }]) : createHosts({ Primary: endpoint });
   t.after(() => host.close());
-  const app = new Companion({ host, defaultName: 'Lead' });
+  const app = new Companion({ host, defaultName: 'Lead', voice, desktop: Boolean(voice) });
   const run = (action, input) => app.act(action, { revision: app.revision, ...input });
-  const fixture = { app, state, events, run, endpoint, echo: 'accept' };
+  const fixture = { app, state, events, run, endpoint, echo: 'accept', extra: [] };
   listener.on('connection', (socket, request) => {
     if (pipe) assert.ok(new URL(request.url, 'ws://localhost').searchParams.get('tkn') === connectionToken);
     const emit = message => socket.send(JSON.stringify({ jsonrpc: '2.0', ...message }));
@@ -49,7 +49,7 @@ async function fixture(t, pipe) {
       } else if (method === 'listSessions') {
         assert.equal(channel, 'ahp-root://');
         emit({ id, result: params.cursor
-          ? { items: [{ ...state, resource: session, createdAt: '2026-01-01T00:00:00Z' }] }
+          ? { items: [{ ...state, resource: session, createdAt: '2026-01-01T00:00:00Z' }, ...fixture.extra] }
           : { items: [
             { resource: 'ahp-session:/archived', title: 'Lead', status: 65 },
             { resource: 'provider:/legacy', title: 'Lead', status: 1 },
@@ -58,7 +58,7 @@ async function fixture(t, pipe) {
         const value = channel === session ? state : state.chats.find(c => c.resource === channel);
         emit({ id, result: { snapshot: { resource: channel, state: value, fromSeq: 0 } } });
       } else if (method === 'unsubscribe') {
-        assert.ok([session, chosen.resource].includes(channel));
+        assert.ok([session, chosen.resource, other.resource].includes(channel));
       } else if (method === 'dispatchAction') {
         if (params.action.type === 'chat/pendingMessageSet' && fixture.echo !== 'reject') {
           assert.equal(channel, chosen.resource);
@@ -88,7 +88,8 @@ test('explicit WebSocket addresses must use loopback', () => {
 test('the HTTP preview and confirmation reach only the reviewed Windows pipe chat', {
   skip: process.platform !== 'win32',
 }, async t => {
-  const { app, events } = await fixture(t, String.raw`\\.\pipe\vscode-agent-host-fixture-${crypto.randomUUID()}`);
+  const pipe = String.raw`\\.\pipe\vscode-agent-host-fixture-${crypto.randomUUID()}`;
+  const { app, events } = await fixture(t, { pipe });
   const { origin, close } = await serve(app);
   t.after(close);
   const post = async (action, fields) => {
@@ -159,6 +160,30 @@ test('review shows a resolved catalog name but a later rename invalidates approv
   state.title = 'Changed again';
   await assert.rejects(run('confirm', { id: preview.id }), /changed/);
   assert.ok(!events.some(e => e.method === 'dispatchAction'));
+});
+
+test('voice refuses a newly ambiguous name or a changed default chat, then queues a busy release once', async t => {
+  const voice = { interpret: async () => ({ kind: 'tell', target: 'Lead', text: 'Later', ending: 'clear' }) };
+  const f = await fixture(t, { voice });
+  await f.run('connect');
+  await f.run('prepare');
+  f.extra = [{ ...f.state, resource: 'ahp-session:/duplicate' }];
+  await assert.rejects(f.run('release'), /changed/);
+  assert.equal((await f.run('state')).preview.id, undefined);
+  await f.run('cancel');
+  f.extra = [];
+  f.state.defaultChat = other.resource;
+  await assert.rejects(f.run('release'), /changed/);
+  await f.run('cancel');
+  assert.ok(!f.events.some(e => e.method === 'dispatchAction'));
+  f.state.defaultChat = chosen.resource;
+  const { preview } = await f.run('release');
+  assert.equal(preview.onRelease, true);
+  f.state.chats[1].status = 24;
+  const queued = await f.run('confirm', { id: preview.id });
+  assert.match(queued.notice, /queued/);
+  await assert.rejects(f.run('confirm', { id: preview.id }), /expired/);
+  assert.deepEqual(f.events.filter(e => e.method === 'dispatchAction').map(e => e.params.action.kind), ['queued']);
 });
 
 test('a missing default, a moved target, a failed chat or revoked access blocks dispatch', async t => {

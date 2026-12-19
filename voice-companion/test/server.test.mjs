@@ -9,17 +9,27 @@ test('offline UI serves only public assets, rejects foreign origins and cannot u
   const home = await fetch(origin);
   assert.match(home.headers.get('permissions-policy'), /microphone=\(\)/);
   assert.equal((await fetch(`${origin}/ahp.mjs`)).status, 404);
+  assert.equal((await fetch(`${origin}/voice.mjs`)).status, 404);
   const post = (input, from = origin) => fetch(`${origin}/api`, {
     method: 'POST', headers: { origin: from, 'content-type': 'application/json' }, body: JSON.stringify(input),
   });
   assert.equal((await post({ action: 'state' }, 'https://example.org')).status, 403);
   const { state } = await (await post({ action: 'state' })).json();
+  assert.equal(state.canRecord, false);
   assert.equal(state.canConnect, false);
   const { state: next } = await (await post({ action: 'type', revision: state.revision, text: 'Tell Design: check' })).json();
   assert.equal(next.preview.recipient, 'design');
   const { state: done } = await (await post({ action: 'confirm', revision: next.revision, id: next.preview.id })).json();
   assert.match(done.notice, /Nothing sent/);
-  assert.equal((await post({ action: 'connect', revision: done.revision })).status, 400);
+  const oversized = await post({ action: 'type', revision: done.revision, text: ' '.repeat(65_536) + 'hello' });
+  assert.equal(oversized.status, 400);
+  assert.match((await oversized.json()).error, /Shorten the message/);
+  for (const action of ['connect', 'voice', 'release']) {
+    const { state } = await (await post({ action: 'state' })).json();
+    const blocked = await post({ action, revision: state.revision });
+    assert.equal(blocked.status, 400);
+    assert.match((await blocked.json()).error, /unavailable/);
+  }
 });
 
 test('HTTP errors and session views do not expose private URLs or raw integration errors', async t => {
@@ -74,6 +84,32 @@ test('status during and after a failed confirmation does not repeat it or expose
   assert.equal(state.preview.id, undefined);
   assert.equal(state.revision, 3);
   assert.equal(attempts, 1);
+});
+
+test('checking status during and after a failed interpretation does not repeat it or expose content', async t => {
+  const clip = Promise.withResolvers();
+  let calls = 0;
+  const app = new Companion({ voice: {
+    interpret() { calls++; return clip.promise; },
+    async close() {},
+  } });
+  const { origin, close } = await serve(app);
+  t.after(close);
+  const health = async () => {
+    const response = await fetch(`${origin}/api`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"action":"health"}',
+    });
+    return response.json();
+  };
+  const pending = app.act('voice', { revision: 0, audio: 'private-clip' });
+  assert.deepEqual((await health()).activity, { step: 'voice', status: 'waiting' });
+  clip.reject(new Error('private failure'));
+  await assert.rejects(pending);
+  const failed = await health();
+  assert.deepEqual(failed.activity, { step: 'voice', status: 'failed' });
+  assert.doesNotMatch(JSON.stringify(failed), /private/);
+  assert.equal(app.revision, 1);
+  assert.equal(calls, 1);
 });
 
 test('Stop protects pending work and surfaces cleanup failures without exposing details', async t => {
