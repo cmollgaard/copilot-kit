@@ -26,6 +26,18 @@ On macOS or Linux:
 
 Pass `-Copy` on Windows or `--copy` on macOS and Linux to copy files instead of linking them.
 
+When you ask an agent to push without naming a target, `personal-defaults` reads `copilot-kit.pushTarget` from git config. `main` syncs with `origin/main` and pushes there, and `branch` pushes the current branch. Any other value, or none, makes the agent ask. Set `main` globally only on a machine where every repo is yours:
+
+```shell
+git config --global copilot-kit.pushTarget main
+```
+
+Inside a repo, the same command without `--global` overrides the machine default for that repo:
+
+```shell
+git config copilot-kit.pushTarget branch
+```
+
 ## Knowledge graph POC
 
 Install Graphify with Leiden clustering once, then copy `config/knowledge-roots.example.json` to `~/.copilot/knowledge-roots.json` and point each profile (`personal`, `work`) at its OneDrive root and local repos:

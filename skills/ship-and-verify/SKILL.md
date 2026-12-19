@@ -12,7 +12,7 @@ Close out a task with clean git scope, synced upstream state, and an honest veri
 
 1. **Audit owned changes.** Inspect `git status` and diff so only this task's files enter the commit, and note any untouched concurrent edits.
 2. **Polish modified prose.** Apply `unslop` to user-facing docs, guides, or PR text changed in this task.
-3. **Check upstream and target branch.** Check whether `origin/main` moved before pushing or merging, and confirm feature branch versus `origin/main` if unstated.
+3. **Sync upstream.** Check whether `origin/main` or the push target moved, and sync before pushing or merging.
 4. **Reconcile trackers.** Check linked GitHub issues or project records and update or list remaining work.
 
 ## Done when
