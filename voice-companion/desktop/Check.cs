@@ -14,6 +14,8 @@ internal sealed class Check : IRecording
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, int key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
     static int started, stopped;
     static bool held, isolated, useF8, activated;
     static byte[] pcm;
@@ -52,19 +54,29 @@ internal sealed class Check : IRecording
         return UnregisterHotKey(IntPtr.Zero, 2);
     }
 
-    static bool AtCorner(Rectangle area, Rectangle bounds)
+    static bool AtTopRight(Rectangle area, Rectangle bounds, uint dpi)
     {
-        return area.Contains(bounds) && bounds.Right == area.Right - 16 && bounds.Bottom == area.Bottom - 24;
+        return area.Contains(bounds) && bounds.Width > 0 && bounds.Height > 0 &&
+            Math.Abs(area.Right - bounds.Right - 16 * dpi / 96.0) <= 0.5 &&
+            Math.Abs(bounds.Top - area.Top - 48 * dpi / 96.0) <= 0.5;
+    }
+
+    static bool IsTopMost(Overlay window)
+    {
+        const int GwlExStyle = -20, WsExTopMost = 0x00000008;
+        return (GetWindowLong(window.Handle, GwlExStyle) & WsExTopMost) != 0;
     }
 
     static void CheckPlacement()
     {
         foreach (var area in new[] { new Rectangle(-1920, -240, 1880, 1040), new Rectangle(1920, 40, 480, 360) })
+        foreach (uint dpi in new uint[] { 96, 120, 144, 192 })
         {
-            var compact = Overlay.Placement(area, 180, 144);
-            var tall = Overlay.Placement(area, 1200, 144);
-            if (!AtCorner(area, compact) || !AtCorner(area, tall) || tall.Height <= compact.Height)
-                throw new Exception("Compact overlay lost its anchor on a scaled work area.");
+            var compact = Overlay.Placement(area, 100, dpi);
+            var tall = Overlay.Placement(area, 1200, dpi);
+            if (!AtTopRight(area, compact, dpi) || !AtTopRight(area, tall, dpi) ||
+                tall.Top != compact.Top || tall.Right != compact.Right || tall.Bottom <= compact.Bottom)
+                throw new Exception("Compact overlay did not grow down from the scaled top-right anchor.");
         }
     }
 
@@ -81,7 +93,7 @@ internal sealed class Check : IRecording
             await Task.Delay(40);
         }
         throw new Exception(String.Format("Not observed: {0} visible={1}, top={2}, foreground={3}, started={4}, stopped={5}, UI matched={6}",
-            label, window.Visible, window.TopMost, GetForegroundWindow() == window.Handle,
+            label, window.Visible, IsTopMost(window), GetForegroundWindow() == window.Handle,
             started, stopped, await window.Browser.ExecuteScriptAsync(expression)));
     }
 
@@ -95,7 +107,7 @@ internal sealed class Check : IRecording
         window.Press(single);
         var area = Screen.FromControl(window).WorkingArea;
         await Wait(window, single ? "F8 hold." : "Chord hold.", () =>
-            window.Visible && window.TopMost && started == before + 1 && AtCorner(area, window.Bounds),
+            window.Visible && IsTopMost(window) && started == before + 1 && AtTopRight(area, window.Bounds, GetDpiForWindow(window.Handle)),
             "byId('micState').textContent === 'Recording'");
         if (GetForegroundWindow() != foreground) throw new Exception("Hold changed foreground focus.");
     }
@@ -159,8 +171,8 @@ internal sealed class Check : IRecording
             await Wait(window, "Sessions & typing is centered.", () => area.Contains(window.Bounds) &&
                 Math.Abs((window.Left - area.Left) - (area.Right - window.Right)) <= 1, "!document.documentElement.classList.contains('compact')");
             await window.Browser.ExecuteScriptAsync("byId('viewMode').click()");
-            await Wait(window, "Compact view returns to the bottom right.", () => AtCorner(area, window.Bounds),
-                "document.documentElement.classList.contains('compact')");
+            await Wait(window, "Compact view returns to the top right.",
+                () => AtTopRight(area, window.Bounds, GetDpiForWindow(window.Handle)), "document.documentElement.classList.contains('compact')");
             await window.Browser.ExecuteScriptAsync("loseReply('connect'); byId('connect').click()");
             await Wait(window, "Lost load reply.", () => !window.CanRecord, "!byId('recover').hidden && !byId('recover').disabled");
             await window.Browser.ExecuteScriptAsync("byId('recover').click()");

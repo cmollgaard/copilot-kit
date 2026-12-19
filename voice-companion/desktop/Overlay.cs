@@ -73,7 +73,6 @@ internal sealed class Overlay : Form
         ShowInTaskbar = false;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
-        TopMost = true;
         Controls.Add(view);
         Position();
         var menu = new ContextMenuStrip();
@@ -87,6 +86,17 @@ internal sealed class Overlay : Form
     }
 
     protected override bool ShowWithoutActivation { get { return true; } }
+
+    // Form.TopMost refocuses the active control on Show(), even with ShowWithoutActivation.
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            parameters.ExStyle |= 0x00000008; // WS_EX_TOPMOST
+            return parameters;
+        }
+    }
 
     async void LoadPage(string url, string profile, Action<Overlay> check)
     {
@@ -130,12 +140,20 @@ internal sealed class Overlay : Form
 
     internal static Rectangle Placement(Rectangle area, int height, uint dpi)
     {
-        area.Inflate(-16, -24);
         double scale = dpi / 96.0;
-        int width = Math.Min(area.Width, (int)((height == 0 ? 1040 : 420) * scale));
-        int size = Math.Min(area.Height, (int)Math.Ceiling((height == 0 ? 760 : height) * scale));
-        int left = height == 0 ? area.Left + (area.Width - width) / 2 : area.Right - width;
-        return new Rectangle(left, area.Bottom - size, width, size);
+        if (height == 0)
+        {
+            area.Inflate(-16, -24);
+            int width = Math.Min(area.Width, (int)(1040 * scale));
+            int size = Math.Min(area.Height, (int)Math.Ceiling(760 * scale));
+            return new Rectangle(area.Left + (area.Width - width) / 2, area.Bottom - size, width, size);
+        }
+
+        int right = Math.Max(area.Left + 1, area.Right - (int)Math.Round(16 * scale));
+        int top = Math.Min(area.Bottom - 1, area.Top + (int)Math.Round(48 * scale));
+        int left = Math.Max(area.Left, right - (int)(420 * scale));
+        int bottom = Math.Min(area.Bottom, top + (int)Math.Ceiling(height * scale));
+        return Rectangle.FromLTRB(left, top, right, bottom);
     }
 
     void OpenSettings()
