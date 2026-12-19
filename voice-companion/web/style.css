@@ -111,6 +111,10 @@ footer { padding: 20px 3px; font-size: 12px; flex-wrap: wrap; }
 .desktop #foot { flex: 1; }
 #shortcut .row { justify-content: space-between; }
 #shortcutHint { margin-top: 6px; }
+#arm { padding: 8px 10px; font-size: 13px; }
+#singleKey { margin: 10px 0 0; font-size: 13px; }
+#f8 { flex: none; }
+#shortcut.recording #arm { display: none; }
 #micState::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #829791; margin-right: 9px; }
 .recording #micState { color: var(--alert); }
 .recording #micState::before { background: #cf361d; box-shadow: 0 0 0 4px #fce9df; }

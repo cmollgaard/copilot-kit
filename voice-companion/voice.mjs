@@ -25,7 +25,23 @@ const responseSchema = {
   },
 };
 
-function request({ audio, image, includeNames }, titles, choosing) {
+const releaseInstructions = `
+This is push-to-talk. Listen through the end before deciding. Clear messages will be delivered without review.
+First classify the ending. A deliberate final spoken command "discard" cancels the ENTIRE utterance, even after
+a message, switch, correction or choice. Set ending to discard, kind to cancel and leave target and text empty.
+"Tell Build to check the plan. Discard." cancels. "Tell Build not to discard the plan" is a clear message.
+Keep quoted or mentioned words in the message. Use ending literal only if the last word "discard" is clearly
+being quoted or discussed, as in "Explain the word discard". A mention is not a command.
+Set ending to clear only for intelligible, intentional speech with a clear ending, recipient intent and wording.
+If the end is clipped, cancellation or intent is uncertain, or there is only background speech or noise,
+set ending and kind to unclear. Never infer missing words or a recipient. Do not answer or act.`;
+
+const releaseSchema = {
+  ...responseSchema, required: [...responseSchema.required, 'ending'],
+  properties: { ...responseSchema.properties, ending: { type: 'string', enum: ['clear', 'literal', 'discard', 'unclear'] } },
+};
+
+function request({ audio, image, includeNames }, titles, choosing, release) {
   const bytes = Buffer.from(typeof audio === 'string' ? audio : '', 'base64');
   const samples = (bytes.length - 44) / 2;
   if (!Number.isInteger(samples) || samples < sampleRate / 5 || samples > maxSamples ||
@@ -33,7 +49,10 @@ function request({ audio, image, includeNames }, titles, choosing) {
     throw new UserError('Record a WAV clip between 0.2 and 30 seconds.');
   }
   const attachments = [{ type: 'blob', mimeType: 'audio/wav', displayName: 'command.wav', data: audio }];
-  if (image !== undefined) {
+  if (release && (samples < sampleRate * 0.4 || samples >= maxSamples || !bytes.subarray(44).some(Boolean))) {
+    throw new UserError('Silent, too short or at the recording limit. Nothing sent.');
+  }
+  if (!release && image !== undefined) {
     if (typeof image !== 'string' || image.length > 3_000_000 || !image.startsWith('/9j/') ||
         Buffer.from(image, 'base64').toString('base64') !== image) {
       throw new UserError('Invalid or oversized window still. Remove it and try again.');
@@ -41,8 +60,8 @@ function request({ audio, image, includeNames }, titles, choosing) {
     attachments.push({ type: 'blob', mimeType: 'image/jpeg', displayName: 'window.jpg', data: image });
   }
   let prompt = choosing ? 'Interpret a choice or cancellation.' : 'Interpret this voice command.';
-  if (includeNames === true) prompt += ` Session names in list order: ${JSON.stringify(titles)}`;
-  return { prompt, attachments, responseSchema };
+  if (!release && includeNames === true) prompt += ` Session names in list order: ${JSON.stringify(titles)}`;
+  return { prompt, attachments, responseSchema: release ? releaseSchema : responseSchema };
 }
 
 function sessionOptions(workingDirectory) {
@@ -88,9 +107,9 @@ export class Voice {
     await this.client.start();
   }
 
-  async interpret(input, titles, choosing) {
-    const message = request(input, titles, choosing);
-    const timeout = new UserError('Astra timed out. Nothing was sent to a chat. Your clip is still available.');
+  async interpret(input, titles, choosing, release = false) {
+    const message = request(input, titles, choosing, release);
+    const timeout = new UserError('Astra timed out. Nothing was sent to a chat.' + (release ? '' : ' Your clip is still available.'));
     let timer, expired = false;
     // The SDK's response timeout does not cover startup, session creation or cleanup.
     const deadline = new Promise((_, reject) => {
@@ -105,7 +124,8 @@ export class Voice {
       const client = this.client;
       // Each clip gets a new context. A later request cannot reattach an earlier window or recording.
       const session = await client.createSession({
-        ...sessionOptions(this.workspace), systemMessage: { mode: 'replace', content: instructions },
+        ...sessionOptions(this.workspace),
+        systemMessage: { mode: 'replace', content: release ? instructions + releaseInstructions : instructions },
       });
       try {
         if (expired) throw timeout;

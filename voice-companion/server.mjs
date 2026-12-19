@@ -15,7 +15,7 @@ const assets = new Map([
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 const shutdownError = 'Shutdown incomplete. Check the local publication and temporary kit-voice profile before sharing this machine.';
 
-async function configure(live) {
+async function configure(live, desktop) {
   if (!live) return new Companion();
   const [{ createHosts }, { Voice }] = await Promise.all([import('./ahp.mjs'), import('./voice.mjs')]);
   const endpoints = {};
@@ -23,11 +23,24 @@ async function configure(live) {
     const match = /^VOICE_AHP_URL(?:_([A-Z][A-Z0-9_]*))?$/i.exec(key);
     if (match && process.env[key]) endpoints[match[1] ?? 'Primary'] = process.env[key];
   }
-  return new Companion({
+  const pinnedTpm = desktop && process.env.VOICE_TPM_SESSION;
+  if (pinnedTpm && Object.keys(endpoints).length) throw new UserError('A pinned local TPM requires local VS Code discovery.');
+  const app = new Companion({
+    desktop, pinnedTpm,
     defaultName: process.env.VOICE_TPM,
     host: createHosts(endpoints),
     voice: new Voice({ port: process.env.VOICE_PUBLISH_PORT, token: process.env.VOICE_PUBLISH_TOKEN }),
   });
+  if (pinnedTpm) {
+    try {
+      await app.act('connect', { revision: 0 });
+      console.log('Verified the requested local recipient and chat. Microphone disabled.');
+    } catch (error) {
+      await app.host.close();
+      throw error;
+    }
+  }
+  return app;
 }
 
 async function body(req) {
@@ -133,7 +146,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (Number.parseInt(process.versions.node, 10) < 24) throw new UserError('Install Node.js 24 or newer.');
     const overlay = process.argv.includes('--overlay');
     const live = overlay || process.argv.includes('--live');
-    const service = await serve(await configure(live));
+    const service = await serve(await configure(live, overlay));
     if (overlay) {
       try {
         const { runDesktop } = await import('./desktop/launch.mjs');

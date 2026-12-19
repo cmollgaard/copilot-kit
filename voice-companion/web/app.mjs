@@ -6,7 +6,8 @@ const session = id => state.sessions.find(item => item.id === id);
 const needsHost = () => state.canConnect && (!state.connected || state.disconnected || !state.sessions.length);
 const waiting = {
   connect: 'Reading session summaries...', confirm: 'Waiting for host confirmation...',
-  voice: 'Interpreting with Astra...', review: 'Checking the destination chat...', publish: 'Starting the local session...',
+  voice: 'Interpreting with Astra...', release: 'Interpreting with Astra...',
+  prepare: 'Checking the recipient...', review: 'Checking the destination chat...', publish: 'Starting the local session...',
 };
 const desktop = location.hash === '#overlay' ? window.chrome?.webview : undefined;
 let state, busy, press, audio, image, uncertainApproval;
@@ -14,7 +15,7 @@ let armed = false, recording = false, hideTimer;
 let unavailable = false;
 
 async function request(action, input = {}) {
-  const timeout = action === 'voice' ? 90_000 : ['state', 'health'].includes(action) ? 5_000 : 45_000;
+  const timeout = ['voice', 'release'].includes(action) ? 90_000 : ['state', 'health'].includes(action) ? 5_000 : 45_000;
   const response = await fetch('/api', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -42,15 +43,26 @@ async function act(action, input) {
   if (busy || press || recording || (unavailable && action !== 'state')) return;
   clearTimeout(hideTimer);
   const recovering = unavailable;
+  let approving = action === 'confirm' ? input.id : undefined;
   busy = true;
   $('recover').disabled = true;
   if (state) lock();
   notify(waiting[action]);
-  const reminder = action === 'voice' && setTimeout(() => {
-    notify('Still waiting for Astra. Your clip is here and nothing has gone to a chat.');
+  const reminder = ['voice', 'release'].includes(action) && setTimeout(() => {
+    notify('Still waiting for interpretation or a chat check. Nothing sent to a chat yet.');
   }, 8_000);
   try {
-    const result = await request(action, input);
+    let result = await request(action, input);
+    clearTimeout(reminder);
+    // Only a fresh native release may advance this exact preview. Never advance a recovered state.
+    if (desktop && armed && action === 'release' && !result.error && result.state.preview?.onRelease &&
+        result.state.preview.id && result.state.connected && !result.state.disconnected &&
+        result.state.current === state.current && result.state.revision === state.revision + 1) {
+      state = result.state;
+      approving = state.preview.id;
+      notify(`Waiting for host confirmation: ${session(state.preview.recipient).title}...`);
+      result = await request('confirm', { id: approving });
+    }
     if (action === 'stop' && result.stopped !== undefined) {
       document.querySelector('main').remove();
       document.querySelector('footer').remove();
@@ -79,14 +91,21 @@ async function act(action, input) {
     const error = result.error || (recovering && activity?.status === 'failed' && 'The last request failed. Nothing was retried.');
     const notice = unchanged ? 'Status checked. No request was repeated.' : state.notice;
     notify(state.preview?.error ? '' : error || notice, Boolean(error));
-    if (desktop && !result.error && !state.preview && !state.choices && !audio) {
-      if (action === 'cancel') hideOverlay();
-      else if (action === 'confirm' || (action === 'voice' && !state.notice.startsWith('Choose'))) {
-        hideTimer = setTimeout(hideOverlay, 2400);
+    if (desktop && action === 'prepare' && !result.error && !needsHost() && state.current) {
+      desktop.postMessage($('f8').checked ? 'arm-f8' : 'arm');
+    }
+    if (desktop && !state.preview && !state.choices && !audio) {
+      if (!result.error && action === 'cancel') hideOverlay();
+      else if (action === 'release' && !result.error && state.notice.startsWith('Choose')) layout(false);
+      else if ((!result.error && action === 'confirm') || action === 'release') {
+        hideTimer = setTimeout(hideOverlay, result.error ? 4500 : 2400);
       }
     }
   } catch {
-    if (action === 'confirm') uncertainApproval = input.id;
+    if (approving) {
+      uncertainApproval = approving;
+      render();
+    }
     lost();
   } finally {
     clearTimeout(reminder);
@@ -128,7 +147,7 @@ function render() {
   $('mode').textContent = disconnected ? 'Host disconnected' : connected ? 'Live sessions'
     : unloaded ? 'Not connected' : 'Offline trial / No delivery';
   $('recipient').textContent = needsHost() ? 'No live recipient' : session(current)?.title ?? 'Choose a recipient';
-  $('detail').textContent = needsHost() ? 'Load sessions before interpreting or sending. Recordings stay here until you approve.'
+  $('detail').textContent = needsHost() ? 'Load live sessions to choose a recipient.'
     : session(current)?.detail ?? 'Set a TPM or switch to a session.';
   $('back').hidden = !tpm || current === tpm;
   $('source').textContent = disconnected ? 'List out of date. Refresh to reconnect.'
@@ -143,7 +162,8 @@ function render() {
   $('tpm').value = tpm ?? '';
   $('hosting').hidden = !state.canPublish;
   $('publish').textContent = state.published ? 'Published locally' : 'Publish locally';
-  $('foot').textContent = !canRecord ? 'Mic off. Run start.cmd --live for voice.'
+  $('foot').textContent = desktop ? 'Shortcut: release to send. Typing: review first.'
+    : !canRecord ? 'Mic off. Run start.cmd --live for voice.'
     : 'Only approved text goes to a chat.';
   $('review').hidden = !preview;
   $('compose').hidden = Boolean(preview);
@@ -206,14 +226,21 @@ function lock() {
   $('text').disabled ||= needsHost();
   $('preview').disabled ||= needsHost() || !$('text').value.trim();
   if (desktop) {
-    $('hide').disabled = recording;
-    $('arm').textContent = armed ? 'Disable mic' : 'Enable mic';
-    $('micState').textContent = recording ? 'Recording' : armed ? 'Mic off' : 'Microphone disabled';
+    const shortcut = $('f8').checked ? 'F8 or Ctrl+Alt+Space' : 'Ctrl+Alt+Space';
+    const inactive = needsHost() || !state.current;
+    $('hide').disabled = recording || busy;
+    $('arm').disabled ||= !armed && (inactive || deciding);
+    $('arm').textContent = armed ? 'Disable mic' : 'Enable mic + auto-send';
+    $('arm').className = armed ? 'quiet' : 'primary';
+    $('singleKey').hidden = armed;
+    $('micState').textContent = recording ? 'Recording' : armed ? 'Mic off / auto-send on' : 'Microphone off';
     $('shortcut').classList.toggle('recording', recording);
-    $('shortcutHint').textContent = recording ? 'Release any shortcut key to review. Limit 30 seconds.'
-      : armed ? 'Hold Ctrl+Alt+Space to talk from any app.'
-      : 'Enable recording only while you hold Ctrl+Alt+Space. Nothing uploads on release.';
-    desktop.postMessage(blocked || audio || state.preview || state.disconnected ? 'block' : 'allow');
+    $('shortcutHint').textContent = recording ? 'Release to send. Say "discard" last to cancel. At 30 seconds the recording is cancelled.'
+      : armed && state.choices ? `Hold ${shortcut} and say a number or "discard".`
+      : armed ? `Hold ${shortcut} to talk. Release to send, or say "discard" last.`
+      : 'Hold to record. Release sends audio to Astra, including "discard". Clear messages go to the chat without review. This can use credits. No screen or session names.';
+    desktop.postMessage(blocked || audio || state.preview || inactive ? 'block' : 'allow');
+    if (armed && inactive) desktop.postMessage('disarm');
   }
 }
 
@@ -232,7 +259,10 @@ $('confirm').onclick = () => act('confirm', { id: state.preview.id });
 $('discard').onclick = $('cancel').onclick = () => act('cancel');
 $('tpm').onchange = event => act('tpm', { id: event.target.value });
 $('back').onclick = () => act('type', { text: 'Back to TPM' });
-$('connect').onclick = () => act('connect');
+$('connect').onclick = () => {
+  if (armed) desktop.postMessage('disarm');
+  act('connect');
+};
 $('recover').onclick = () => act('state');
 $('publish').onclick = () => act('publish');
 $('stop').onclick = () => act('stop');
@@ -378,23 +408,52 @@ function hideOverlay() {
   layout(true);
 }
 
-function onDesktopMessage({ data }) {
+async function onDesktopMessage({ data }) {
   clearTimeout(hideTimer);
   if (data === 'expand') return layout(false);
-  if (data === 'armed' || data === 'disarmed') {
-    armed = data === 'armed';
-    if (armed && document.documentElement.classList.contains('compact')) hideOverlay();
+  if (data === 'armed' || data === 'armed-f8' || data === 'disarmed') {
+    armed = data !== 'disarmed';
+    if (armed) {
+      $('f8').checked = data === 'armed-f8';
+      hideOverlay();
+    }
+  } else if (data === 'f8-error') {
+    $('f8').checked = false;
+    notify('F8 is in use. Mic still off. Enable again to use Ctrl+Alt+Space alone.', true);
   } else if (data === 'recording') {
     recording = true;
     notify('');
-  } else if (data === 'cancelled' || data === 'device-error') {
-    recording = false;
-    notify(data === 'cancelled' ? 'Recording discarded.' : 'Microphone unavailable. Check Windows microphone access and your default input.', true);
   } else if (data.startsWith('pcm:')) {
+    if (!recording) return;
     recording = false;
-    const samples = new Int16Array(Uint8Array.fromBase64(data.slice(4)).buffer);
-    if (samples.length >= sampleRate / 5) reviewClip(wave(samples));
-    else notify('Hold until recording starts, then speak and release.');
+    if (!armed || busy || unavailable || needsHost()) {
+      notify('Recording cancelled. Nothing sent.', true);
+    } else {
+      busy = true;
+      lock();
+      let encoded;
+      try {
+        const samples = new Int16Array(Uint8Array.fromBase64(data.slice(4)).buffer);
+        if (samples.length >= sampleRate * 0.4 && samples.some(value => value !== 0)) {
+          encoded = new Uint8Array(await wave(samples).arrayBuffer()).toBase64();
+        } else notify('Silent or too short. Nothing sent.');
+      } catch {
+        notify('Could not prepare the recording. Nothing sent.', true);
+      } finally {
+        busy = false;
+      }
+      if (encoded && armed) return act('release', { audio: encoded });
+    }
+  } else {
+    recording = false;
+    const reasons = {
+      short: 'Hold until recording starts, then speak. Nothing sent.',
+      limit: '30-second limit reached. Recording discarded. Nothing sent.',
+      cancelled: 'Recording discarded. Nothing sent.',
+      'device-error': 'Microphone unavailable. Check Windows microphone access and your default input.',
+    };
+    notify(reasons[data] ?? 'Recording stopped. Nothing sent.', true);
+    if (['short', 'limit'].includes(data) && !state.choices) hideTimer = setTimeout(hideOverlay, 2400);
   }
   lock();
 }
@@ -402,9 +461,8 @@ function onDesktopMessage({ data }) {
 if (desktop) {
   document.documentElement.classList.add('desktop', 'compact');
   $('viewMode').hidden = $('hide').hidden = false;
-  $('clipHeading').textContent = 'Review clip / Mic off';
   $('stop').textContent = 'Quit';
-  $('arm').onclick = () => desktop.postMessage(armed ? 'disarm' : 'arm');
+  $('arm').onclick = () => armed ? desktop.postMessage('disarm') : act('prepare');
   $('viewMode').onclick = () => {
     clearTimeout(hideTimer);
     layout(!document.documentElement.classList.contains('compact'));

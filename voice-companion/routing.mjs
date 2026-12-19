@@ -14,6 +14,20 @@ export function findDefault(sessions, name) {
   return matches.length === 1 ? matches[0].id : null;
 }
 
+export function releaseIntent(intent) {
+  if (intent?.ending === 'discard' || intent?.kind === 'cancel') return { kind: 'cancel' };
+  const { ending, kind, target, text } = intent ?? {};
+  // A possible command left in the payload contradicts a "clear" ending. Never send through that conflict.
+  const trailing = /\bdiscard[\s.!?,'"\u2019\u201d\u2026]*$/iu;
+  const literal = ending === 'literal' && ['tell', 'message'].includes(kind) && trailing.test(text);
+  if (kind === 'unclear' || typeof target !== 'string' || typeof text !== 'string' ||
+      (!literal && (ending !== 'clear' || trailing.test(text))) || trailing.test(target) ||
+      (kind === 'message' && /^(?:tell|switch to|back to tpm|send to|confirm|choose)\b/i.test(text.trim()))) {
+    throw new UserError('Unclear command or ending. Nothing sent. Hold and speak again.');
+  }
+  return intent;
+}
+
 export function parseTyped(input, sessions, choosing) {
   let text = input.trim();
   if (/^cancel[.!]?$/i.test(text)) return { kind: 'cancel' };

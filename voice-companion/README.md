@@ -11,41 +11,47 @@ Double-click `overlay.cmd` or run this from the repository root:
 ```
 
 The first launch downloads pinned packages from npm and NuGet. It uses the Windows .NET Framework compiler and Edge WebView2 Runtime.
-The companion starts hidden with the microphone disabled and no recipient. For local routing, open the VS Code Agents window first.
+The companion starts hidden with the microphone disabled. Open the VS Code Agents window first.
+Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Interpretation and chat turns can consume credits.
 
-1. In any app, press and release **Ctrl+Alt+Space**. Select **Load VS Code sessions**.
-2. Check for **Live sessions** and the right recipient. Select **Enable mic**. The overlay hides.
-3. Hold **Ctrl+Alt+Space**. Wait for **Recording** and say "Tell TPM to review the layout".
-4. Release any shortcut key. Play the clip locally or select **Discard clip**.
-5. Select **Interpret with Astra**. Check the destination and text before you confirm.
+1. Tap **Ctrl+Alt+Space**. If needed, select **Load VS Code sessions**.
+2. Check **Live sessions** and the recipient. Use **Sessions & typing** to change it.
+3. Optionally check **Also use F8**. While enabled, the companion reserves F8 even in other apps.
+4. Select **Enable mic + auto-send** once. The overlay hides.
+5. Hold **Ctrl+Alt+Space** or your enabled **F8** key. Wait for **Recording**, speak, then release to send.
 
-The shortcut works across apps without switching focus. Recording stops after 30 seconds. Release never uploads the clip.
-The overlay stays open for a decision, then hides. Choose **Sessions & typing** to open the full controls.
-If you recorded first, load sessions from the clip review. The companion keeps the clip locally until you approve interpretation.
+**Release sends without a preview.** Astra interprets the audio directly. The chat gets text, not audio, session names or a screenshot.
+To cancel, finish with a separate spoken **"discard"** before releasing. Astra still receives the audio to detect cancellation.
+"Tell Design to keep the draft. Discard." cancels the whole command. "Tell Design not to discard the draft" delivers the message.
+If you need to check the wording first, type a message or use the browser instead.
+
+"Tell Design" sends once. "Switch to Design" changes the recipient until you switch again or say "Back to TPM".
+If several sessions match, hold again and say the number or "discard". Choices expire after two minutes.
+The overlay briefly shows host acceptance or queueing, then hides. A tap under 400 ms or a 30-second timeout discards the clip locally.
+If the ending is unclear or the destination changes, the companion does not send automatically.
 
 Right-click the **Voice companion** icon in the notification area or its overflow menu.
-Choose **Disable microphone** to disarm or **Quit voice companion** to release the shortcut. **Hide** keeps the shortcut active.
+Choose **Disable microphone** to disarm and release F8, or **Quit voice companion** to release both shortcuts.
+**Hide** keeps enabled shortcuts active.
 If Windows reports a shortcut conflict, quit the other instance or free the shortcut before relaunching.
 
-## Interpret a clip
+## Review a recording in the browser
 
-Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Each interpretation can consume credits.
+Run `.\voice-companion\start.cmd --live` in current Edge or Chrome. Load sessions and hold the microphone button.
+If prompted, allow the mic and hold again. Release stops recording without uploading or sending.
 
 1. Before interpretation, optionally select **Add a window still** and review the single frame.
 2. To help match spoken names, optionally include the listed session names.
 3. Select **Interpret with Astra** to send the WAV and any selected still or names to Copilot.
 4. If two names match, hold again and say the number. Each clip needs separate approval.
+5. Check the destination and text before selecting **Confirm send** or **Confirm queue**.
 
 The companion sends native audio without a speech-to-text step. It removes the temporary, tool-free SDK session after each interpretation.
 Quit normally to remove the temporary profile. Copilot service retention policies still apply.
 
 If interpretation fails or times out, the clip stays available to replay, discard or submit again.
 If the companion loses a response, select **Check status**. This reads the current state without resending anything.
-**Hide** preserves your work. Quitting or reloading the page loses any local recording.
-
-For a browser window without a global shortcut, run `.\voice-companion\start.cmd --live`.
-Use current Edge or Chrome. Hold the microphone button and speak after recording starts.
-If prompted, allow the mic and hold again.
+Quitting or reloading the page loses any local recording.
 
 ## Try routing offline
 
@@ -68,6 +74,8 @@ Select **Stop companion** or press **Ctrl+C** in the launcher. Closing the windo
 
 For local VS Code, open the Agents window and make sure `code-tunnel.exe` is on `PATH`.
 Leave `VOICE_AHP_URL` and its variants unset. The companion uses the running editor's local Agent Host, without opening a tunnel.
+To preload a specific local desktop recipient, set `VOICE_TPM_SESSION` to its exact `ahp-session:/...` resource for this launch.
+The session must match `VOICE_TPM` or the default title `TPM`. The companion checks its chat without enabling the mic.
 
 To use forwarded hosts instead, supply their process environment variables privately before launch.
 Never put connection details in this repository or shell history.
@@ -83,8 +91,8 @@ Use a trusted machine and trusted endpoints. The app serves its controls on loop
 
 1. In the overlay or live browser, select **Load VS Code sessions** or **Load AHP sessions**.
 2. In **Sessions & typing**, choose **Default TPM** if needed. Check the host label and session code for duplicate titles.
-3. Type or speak a command. Check the recipient, chat and exact text within two minutes.
-4. Select **Confirm send** or **Confirm queue**. Speech cannot confirm. The chat receives text, never the recording or still.
+3. For typing or browser audio, check the recipient, chat and exact text within two minutes.
+4. Select **Confirm send** or **Confirm queue**. The desktop shortcut instead sends on release after opt-in.
 
 Only named, non-archived AHP sessions appear. A Project or TPM must be visible to the selected host.
 The companion uses the existing default chat or a sole chat. It rejects ambiguous, changed and read-only destinations.
@@ -93,6 +101,7 @@ If the chat is busy at preview or confirmation, the companion appends a follow-u
 It never steers the current turn, answers questions or approves tools. A queued turn can start immediately if the chat becomes idle.
 If the host rejects the queue, the companion keeps your draft and never tries a direct send.
 Host confirmation means the host accepted the turn or queued the message, not that the agent replied.
+If the companion loses a response, select **Check status**. This does not repeat the request.
 If delivery is uncertain, check the destination first. Copy the retained draft before dismissing it. Nothing retries automatically.
 
 ## Publish a separate local session
@@ -110,6 +119,6 @@ From `voice-companion`, run `npm.cmd test` for the local SDK and AHP fixtures.
 If dependencies are missing, run `npm.cmd ci --ignore-scripts` while the overlay is closed.
 
 Run `npm.cmd run test:overlay -- --isolated` to check the overlay alongside an existing instance.
-It uses silent audio and fake sessions to check clip review, connection recovery and failed interpretation.
-With the overlay closed, omit `-- --isolated` to test shortcut registration and release too.
+It uses locally synthesized speech, scripted model replies and fake chats to check release, discard, clarification and recovery.
+With the overlay closed and F8 available, omit `-- --isolated` to test shortcut registration and release too.
 Neither check uses a microphone, captures a window or calls a paid model.

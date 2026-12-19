@@ -38,6 +38,83 @@ test('voice clarification keeps the original body and refuses replacement comman
   assert.equal(chosen.preview.recipient, 'web');
 });
 
+async function desktop(replies, { pinnedTpm, enabled = true } = {}) {
+  const sessions = ['TPM', 'Design', 'Build Web', 'Build Windows'].map((title, id) =>
+    ({ title, id: String(id), resource: `ahp-session:/${id}`, clientId: 'fixture' }));
+  const host = {
+    localEditors: true, list: async () => sessions,
+    review: async s => ({ sessionTitle: s.title, clientId: s.clientId, resource: `ahp-chat:/${s.id}` }),
+    send: async () => assert.fail('Only the native release handler may request confirmation'),
+  };
+  const voice = { interpret: async () => replies.shift() };
+  const app = new Companion({ desktop: enabled, host, voice, pinnedTpm });
+  await act(app, 'connect');
+  return app;
+}
+
+const spoken = (kind, target = '', text = '', ending = 'clear') => ({ kind, target, text, ending });
+
+test('a spoken discard overrides a switch, tell or choice, but not a mention in the body', async () => {
+  const app = await desktop([
+    spoken('switch', 'Design', '', 'discard'), spoken('tell', 'Design', 'Check this', 'discard'),
+    spoken('tell', 'Build', 'Check this'), spoken('choose', 'two', '', 'discard'),
+    spoken('tell', 'Design', 'Please do not discard the patch'),
+    spoken('message', '', 'Explain the word discard.', 'literal'),
+  ]);
+  await act(app, 'prepare');
+  for (let n = 0; n < 4; n++) {
+    const result = await act(app, 'release');
+    assert.equal(result.current, '0');
+    assert.equal(result.preview, undefined);
+    assert.deepEqual(result.choices, n === 2 ? ['2', '3'] : undefined);
+  }
+  const { preview } = await act(app, 'release');
+  assert.equal(preview.text, 'Please do not discard the patch');
+  assert.equal(preview.recipient, '1');
+  assert.equal(preview.onRelease, true);
+  await act(app, 'cancel');
+  assert.equal((await act(app, 'release')).preview.text, 'Explain the word discard.');
+});
+
+test('unclear or conflicting endings never advance a message, destination or pending choice', async () => {
+  const app = await desktop([
+    spoken('tell', 'Build', 'Pending'), spoken('choose', 'one', '', 'unclear'),
+    spoken('message', '', 'Check it discard'), spoken('message', '', 'Tell unknown to review'),
+    { kind: 'message', text: 'Missing ending', target: '' }, spoken('unclear'),
+  ]);
+  await act(app, 'prepare');
+  await act(app, 'release');
+  for (let n = 0; n < 5; n++) {
+    await assert.rejects(act(app, 'release'), /Unclear/);
+    assert.equal(app.view().choices, undefined);
+    assert.equal(app.view().preview, undefined);
+    assert.equal(app.current, '0');
+  }
+});
+
+test('only prepared desktop speech can advance a voice draft, never a typed choice or stale menu', async t => {
+  const browser = await desktop([], { enabled: false });
+  await assert.rejects(act(browser, 'prepare'), /unavailable/);
+  await assert.rejects(act(browser, 'release'), /unavailable/);
+  await assert.rejects(desktop([], { pinnedTpm: 'ahp-session:/different' }), /not be matched/);
+  const app = await desktop([
+    spoken('switch', 'Design'), spoken('back'), spoken('choose', '1'), spoken('tell', 'Build', 'Review only'),
+  ], { pinnedTpm: 'ahp-session:/0' });
+  await assert.rejects(act(app, 'release'), /unavailable/);
+  await act(app, 'prepare');
+  assert.equal((await act(app, 'release')).current, '1');
+  assert.equal((await act(app, 'release')).current, '0');
+  await type(app, 'Tell Build: typed');
+  assert.notEqual((await act(app, 'release')).preview.onRelease, true);
+  await act(app, 'cancel');
+  t.mock.timers.enable({ apis: ['Date'] });
+  await act(app, 'release');
+  t.mock.timers.tick(120_001);
+  await assert.rejects(act(app, 'release'), /expired/);
+  assert.equal(app.view().choices, undefined);
+  assert.equal(app.view().preview, undefined);
+});
+
 test('a corrected recipient replaces the first without losing negation or Nordic terms', async () => {
   const app = new Companion();
   const text = 'review only, don’t push ændringer til Øresund';

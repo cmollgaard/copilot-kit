@@ -50,10 +50,13 @@ async function build(check) {
   const revision = hash('sha256', Buffer.concat(await Promise.all(sources.map(name => readFile(join(import.meta.dirname, name))))));
   const exe = join(output, `VoiceCompanion-${revision.slice(0, 12)}.exe`);
   if (!existsSync(exe)) {
+    const speech = join(process.env.SystemRoot, 'Microsoft.NET', 'assembly', 'GAC_MSIL', 'System.Speech',
+      'v4.0_4.0.0.0__31bf3856ad364e35', 'System.Speech.dll');
     try {
       await exec(compiler, ['/nologo', '/target:winexe', '/platform:anycpu', `/out:${exe}`,
         `/main:${check ? 'Check' : 'Overlay'}`, '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
-        ...managed.map(file => `/r:${join(output, file)}`), ...sources], { cwd: import.meta.dirname, windowsHide: true });
+        ...managed.map(file => `/r:${join(output, file)}`), ...(check ? [`/r:${speech}`] : []), ...sources],
+      { cwd: import.meta.dirname, windowsHide: true });
     } catch (error) {
       throw new UserError(`Cannot build the desktop overlay. ${error.stdout?.trim() || 'Check .NET Framework access.'}`);
     }
@@ -73,6 +76,7 @@ export async function runDesktop(origin, check = false) {
   try {
     const [code] = await once(child, 'exit');
     if (code === 2) throw new UserError('Ctrl+Alt+Space is already registered. Quit the other instance or free that shortcut.');
+    if (code === 3) throw new UserError('Windows session notifications are unavailable. Recording stays disabled.');
     if (code !== 0) throw new UserError('Overlay stopped unexpectedly. Check the Edge WebView2 runtime and restart.');
   } finally {
     process.off('SIGINT', stop);

@@ -9,13 +9,15 @@ using Microsoft.Web.WebView2.WinForms;
 
 internal sealed class Overlay : Form
 {
-    const int HotkeyId = 1, WmHotkey = 0x0312;
-    const uint ControlAltNoRepeat = 0x4003;
+    const int HotkeyId = 1, F8Id = 2, WmHotkey = 0x0312;
+    const uint ControlAltNoRepeat = 0x4003, NoRepeat = 0x4000;
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, int key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr window, uint flags);
+    [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr window);
 
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
     readonly NotifyIcon tray = new NotifyIcon { Icon = SystemIcons.Information };
@@ -23,9 +25,9 @@ internal sealed class Overlay : Form
     readonly Timer release = new Timer { Interval = 20 };
     readonly Stopwatch duration = new Stopwatch();
     readonly Func<IRecording> recorder;
-    readonly Func<bool> held;
+    readonly Func<bool, bool> held;
     IRecording recording;
-    bool registered, armed, available;
+    bool registered, armed, available, f8, usingF8;
     int height = 190;
     internal bool Ready { get; private set; }
     internal bool CanRecord { get { return armed && available; } }
@@ -37,7 +39,7 @@ internal sealed class Overlay : Form
         return Run(args, () => new Microphone(), ShortcutHeld, null);
     }
 
-    internal static int Run(string[] args, Func<IRecording> recorder, Func<bool> held, Action<Overlay> check,
+    internal static int Run(string[] args, Func<IRecording> recorder, Func<bool, bool> held, Action<Overlay> check,
         bool isolated = false)
     {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
@@ -45,6 +47,7 @@ internal sealed class Overlay : Form
         Application.SetCompatibleTextRenderingDefault(false);
         using (var form = new Overlay(recorder, held))
         {
+            if (!WTSRegisterSessionNotification(form.Handle, 0)) return 3;
             if (check == null || !isolated)
             {
                 if (!RegisterHotKey(form.Handle, HotkeyId, ControlAltNoRepeat, (int)Keys.Space)) return 2;
@@ -62,7 +65,7 @@ internal sealed class Overlay : Form
         return Environment.ExitCode;
     }
 
-    Overlay(Func<IRecording> recorder, Func<bool> held)
+    Overlay(Func<IRecording> recorder, Func<bool, bool> held)
     {
         this.recorder = recorder;
         this.held = held;
@@ -80,9 +83,7 @@ internal sealed class Overlay : Form
         menu.Items.Add("Quit voice companion", null, (s, e) => Close());
         tray.ContextMenuStrip = menu;
         tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenSettings(); };
-        release.Tick += (s, e) => {
-            if (!held() || duration.ElapsedMilliseconds >= 30000) Finish(true);
-        };
+        release.Tick += (s, e) => Poll(duration.ElapsedMilliseconds);
     }
 
     protected override bool ShowWithoutActivation { get { return true; } }
@@ -134,13 +135,22 @@ internal sealed class Overlay : Form
         Show();
     }
 
-    void Arm(bool enable)
+    void Arm(bool enable, bool singleKey = false)
     {
-        if (!enable && recording != null) Finish(false);
+        if (enable && armed) return;
+        if (!enable && recording != null) Finish("cancelled");
+        if (registered && f8 && !UnregisterHotKey(Handle, F8Id)) { Fail(); return; }
+        if (registered && singleKey && !RegisterHotKey(Handle, F8Id, NoRepeat, (int)Keys.F8))
+        {
+            Browser.PostWebMessageAsString("f8-error");
+            return;
+        }
+        f8 = singleKey;
         armed = enable;
         disarm.Enabled = enable;
-        tray.Text = "Voice companion | Ctrl+Alt+Space | " + (armed ? "Hold to talk" : "Mic disabled");
-        Browser.PostWebMessageAsString(armed ? "armed" : "disarmed");
+        tray.Text = "Voice companion | Ctrl+Alt+Space" + (f8 ? " or F8" : "") +
+            (armed ? " | Release to send" : " | Mic disabled");
+        Browser.PostWebMessageAsString(!armed ? "disarmed" : f8 ? "armed-f8" : "armed");
     }
 
     void Receive(string message)
@@ -160,6 +170,7 @@ internal sealed class Overlay : Form
             case "allow": available = true; break;
             case "block": available = false; break;
             case "arm": Arm(true); break;
+            case "arm-f8": Arm(true, true); break;
             case "disarm": Arm(false); break;
             case "hide": if (recording == null) Hide(); break;
             case "quit": BeginInvoke(new Action(Close)); break;
@@ -173,29 +184,34 @@ internal sealed class Overlay : Form
         }
     }
 
-    // No keyboard hook. Only check the registered chord, and only after WM_HOTKEY.
-    static bool ShortcutHeld()
+    // Only poll the shortcut that started this recording, after WM_HOTKEY.
+    static bool ShortcutHeld(bool singleKey)
     {
+        if (singleKey) return GetAsyncKeyState((int)Keys.F8) < 0;
         return GetAsyncKeyState((int)Keys.ControlKey) < 0 && GetAsyncKeyState((int)Keys.Menu) < 0 &&
             GetAsyncKeyState((int)Keys.Space) < 0;
     }
 
     protected override void WndProc(ref Message message)
     {
-        if (message.Msg == WmHotkey && message.WParam.ToInt32() == HotkeyId)
+        if (message.Msg == WmHotkey)
         {
-            Press();
+            int id = message.WParam.ToInt32();
+            if (id == HotkeyId || (id == F8Id && f8)) Press(id == F8Id);
             return;
         }
-        if (message.Msg == 0x0218 && message.WParam.ToInt32() == 4 && recording != null) Finish(false);
+        // A locked or suspended desktop can make every key look released.
+        if (armed && (message.Msg == 0x02B1 || message.Msg == 0x0011 ||
+            (message.Msg == 0x0218 && message.WParam.ToInt32() == 4))) Arm(false);
         base.WndProc(ref message);
     }
 
-    internal void Press()
+    internal void Press(bool singleKey = false)
     {
-        if (!Ready || recording != null) return;
+        if (!Ready || recording != null || (singleKey && !f8)) return;
         if (!Visible) { Position(); Show(); }
-        if (!CanRecord || !held()) return;
+        if (!CanRecord || !held(singleKey)) return;
+        usingF8 = singleKey;
         available = false;
         recording = recorder();
         try
@@ -207,25 +223,37 @@ internal sealed class Overlay : Form
         }
         catch (InvalidOperationException)
         {
-            Finish(false);
-            Browser.PostWebMessageAsString("device-error");
+            Finish("device-error");
         }
     }
 
-    void Finish(bool review)
+    internal void Poll(long elapsed)
+    {
+        if (recording == null) return;
+        if (elapsed >= 30000) Finish("limit");
+        else if (!held(usingF8)) Finish(elapsed < 400 ? "short" : null);
+    }
+
+    void Finish(string cancellation)
     {
         release.Stop();
         var capture = recording;
         recording = null;
-        byte[] samples;
-        using (capture) samples = review ? capture.Finish() : null;
-        Browser.PostWebMessageAsString(review ? "pcm:" + Convert.ToBase64String(samples) : "cancelled");
+        byte[] samples = null;
+        try
+        {
+            using (capture) if (cancellation == null) samples = capture.Finish();
+        }
+        catch (InvalidOperationException) { cancellation = "device-error"; }
+        Browser.PostWebMessageAsString(cancellation ?? "pcm:" + Convert.ToBase64String(samples));
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         Ready = false;
         release.Dispose();
+        WTSUnRegisterSessionNotification(Handle);
+        if (registered && f8 && !UnregisterHotKey(Handle, F8Id)) Environment.ExitCode = 1;
         if (registered && !UnregisterHotKey(Handle, HotkeyId)) Environment.ExitCode = 1;
         tray.Dispose();
         if (recording != null) recording.Dispose();

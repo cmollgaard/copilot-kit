@@ -202,6 +202,23 @@ test('bundled SDK sends native audio to a local Responses fixture, with no Copil
   assert.ok(JSON.stringify(input).includes(audio), 'The WAV changed during delivery');
 });
 
+test('release sends native audio alone, requires an ending decision and rejects short or silent input locally', async t => {
+  const reply = { ...intent, ending: 'discard' };
+  const { voice, requests } = await sdkFixture(t, reply);
+  const release = audio => voice.interpret({ audio, includeNames: true, image: '/9j/2Q==' }, ['Private name'], false, true);
+  for (const samples of [tone.slice(0, sampleRate / 4), new Int16Array(sampleRate), new Int16Array(30 * sampleRate)]) {
+    await assert.rejects(release(Buffer.from(await wave(samples).arrayBuffer()).toString('base64')), /Silent/);
+  }
+  assert.deepEqual(await release(audio), reply);
+  assert.equal(requests.length, 1);
+  const [request] = requests;
+  const input = request.input.flatMap(item => item.content);
+  assert.equal(input.filter(part => part.type === 'input_audio').length, 1);
+  assert.ok(!input.some(part => part.type === 'input_image'));
+  assert.doesNotMatch(JSON.stringify(request), /Private name/);
+  assert.match(JSON.stringify(request), /ending/);
+});
+
 test('synthetic audio routes reviewed text into an existing local SDK chat only after confirmation', { timeout: 20_000 }, async t => {
   const sdk = await sdkFixture(t, { ...intent, target: 'TPM' });
   await sdk.voice.publish();
