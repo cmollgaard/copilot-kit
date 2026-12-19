@@ -75,6 +75,8 @@ npx vally experiment run experiments/frontier-matrix.experiment.yaml --eval-filt
 
 Add `--dry-run` to print the plan without calling a model. The eval sets `runs: 1`, so each stimulus runs once per coordinator. Every stimulus calls the coordinator's model, and `live-cheap-arena` also runs three analysts and a judge. Call `npx` directly, because PowerShell can drop the `--` that `npm run` needs to forward extra flags. See [evals/README.md](../../evals/README.md) for setup.
 
+The manifest runs Claude Opus 5.5, GPT-6.2 Astra and Gemini 4 Neon, and leaves out Copilot Fusion for now. Fusion is the fourth coordinator in the results below. `task` can't launch it as an analyst, and as coordinator its router sent most stimuli to GPT-6 Astra.
+
 ### Results
 
 Each coordinator ran every stimulus three times at its default effort. The first run found problems in the skill and the graders. After fixes, the second run passed 56 of 60 trials, up from 40 of 60.

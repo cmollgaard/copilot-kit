@@ -1,4 +1,4 @@
-# Controlled A/B of the current process skills against an earlier revision, on Opus, Astra, Neon and Fusion.
+# Controlled A/B of the current process skills against an earlier revision, on Opus, Astra and Neon.
 # The old arms read evals/.baseline/skills, extracted from that revision as the README describes.
 name: ab-revision
 
@@ -17,7 +17,6 @@ overrides:
 
 vary:
   - /defaults/model
-  - /defaults/executor
   - /environment/skills
 
 baseline: opus-old
@@ -56,26 +55,6 @@ variants:
   neon-new:
     overrides:
       model: gemini-4-neon
-    environment:
-      skills:
-        - ../../skills/${eval.parent}
-  fusion-old:
-    overrides:
-      model: auto
-      executor:
-        name: copilot-sdk
-        config:
-          autoTier: hydrafusion-max
-    environment:
-      skills:
-        - ../.baseline/skills/${eval.parent}
-  fusion-new:
-    overrides:
-      model: auto
-      executor:
-        name: copilot-sdk
-        config:
-          autoTier: hydrafusion-max
     environment:
       skills:
         - ../../skills/${eval.parent}

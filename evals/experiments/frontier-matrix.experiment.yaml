@@ -1,5 +1,4 @@
-# Regression matrix running all personal skills and instructions across Opus, Astra, Neon and Fusion.
-# Fusion runs as the session model through the SDK's Auto tier. Its routed model is host-chosen.
+# Regression matrix running all personal skills and instructions across Opus, Astra and Neon.
 name: frontier-matrix
 
 evals:
@@ -10,7 +9,6 @@ execution:
 
 vary:
   - /defaults/model
-  - /defaults/executor
 
 baseline: opus
 
@@ -24,10 +22,3 @@ variants:
   neon:
     overrides:
       model: gemini-4-neon
-  fusion:
-    overrides:
-      model: auto
-      executor:
-        name: copilot-sdk
-        config:
-          autoTier: hydrafusion-max

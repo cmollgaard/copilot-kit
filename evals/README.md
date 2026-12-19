@@ -62,7 +62,7 @@ Rubric passes can miss a drop in quality. Before keeping a change, compare each 
 npx vally compare --baseline vally-experiment-results/<run>/opus-old --treatment vally-experiment-results/<run>/opus-new --judge-model gpt-6.1-terra
 ```
 
-Run the regression matrix across all twelve evals on Opus, Astra, Neon and Fusion:
+Run the regression matrix across all twelve evals on Opus, Astra and Neon:
 
 ```powershell
 npm run matrix
@@ -78,7 +78,7 @@ npm run matrix:dry-run
 
 `practice/` holds one realistic task per process skill, each with planted ground truth: blast-radius, decision-research, frontier-arena, mine-session-patterns, multi-perspective-review and staged-ops. Setup scripts build a fresh repo, simulated host or session corpus for every trial. Program graders check the end state and what ran in which turn, and a binary judge grades the rubric.
 
-The practice manifests compare the current skills with an earlier revision on Opus, Astra, Neon and Fusion. Extract `.baseline/` as above. The arena manifest also reads the frontier-arena version you compare against from `.baseline/fa-original`:
+The practice manifests compare the current skills with an earlier revision on Opus, Astra and Neon. Extract `.baseline/` as above. The arena manifest also reads the frontier-arena version you compare against from `.baseline/fa-original`:
 
 ```powershell
 git -C .. archive -o evals/fa.tar <revision> skills/frontier-arena

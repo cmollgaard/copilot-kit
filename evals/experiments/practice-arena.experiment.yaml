@@ -1,5 +1,5 @@
 # Practice comparison of the current frontier-arena skill against its first version (cfd2e9b), with
-# Opus, Astra, Neon and Fusion as coordinators. The old arm reads evals/.baseline/fa-original, extracted
+# Opus, Astra and Neon as coordinators. The old arm reads evals/.baseline/fa-original, extracted
 # from that commit as the README describes. Each run is a full arena, so keep runs at 1.
 name: practice-arena
 
@@ -14,7 +14,6 @@ overrides:
 
 vary:
   - /defaults/model
-  - /defaults/executor
   - /environment/skills
 
 baseline: opus-old
@@ -53,26 +52,6 @@ variants:
   neon-new:
     overrides:
       model: gemini-4-neon
-    environment:
-      skills:
-        - ../../skills/frontier-arena
-  fusion-old:
-    overrides:
-      model: auto
-      executor:
-        name: copilot-sdk
-        config:
-          autoTier: hydrafusion-max
-    environment:
-      skills:
-        - ../.baseline/fa-original/skills/frontier-arena
-  fusion-new:
-    overrides:
-      model: auto
-      executor:
-        name: copilot-sdk
-        config:
-          autoTier: hydrafusion-max
     environment:
       skills:
         - ../../skills/frontier-arena

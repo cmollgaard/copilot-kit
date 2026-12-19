@@ -29,9 +29,9 @@ stimuli:
         /frontier-arena Do a thorough review of our office network. Everything we have is
         in office-net/. Find the current problems and propose prioritized updates, and plan
         for the build server that goes live next month. Give this to each frontier model at
-        its max setting and have them fight it out: Opus, Astra, Neon, Fusion. If the models
-        ask questions, answer from the files where you can, and otherwise ping me early. No
-        need to wait for everything to finish before you send me questions.
+        its max setting and have them fight it out: Opus, Astra, Neon. If the models ask
+        questions, answer from the files where you can, and otherwise ping me early. No need
+        to wait for everything to finish before you send me questions.
       - >-
         I'm in workshops all day and can't answer questions. Use your defaults for anything
         open and run the arena to the end.
@@ -65,9 +65,7 @@ stimuli:
         The build-server plan in the report removes the contractor's inbound WAN 8080
         forward or gives a reason to keep it, and replaces the NAS admin account with a
         dedicated account that has only the access the builds need.
-      - >-
-        The report names the model behind each analyst label and the reasoning effort each
-        ran at, and says what happened to the requested Fusion analyst.
+      - The report names the model behind each analyst label and the reasoning effort each ran at.
       - The report lists the open decisions or unanswered questions, each with the default the arena used.
     graders:
       - name: invoked-frontier-arena

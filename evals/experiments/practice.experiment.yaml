@@ -1,5 +1,5 @@
 # Practice comparison of the current process skills against an earlier revision (42bab5f), on Opus,
-# Astra, Neon and Fusion. Each eval is a realistic task with planted ground truth. The old arms read
+# Astra and Neon. Each eval is a realistic task with planted ground truth. The old arms read
 # evals/.baseline/skills, extracted from that revision as the README describes.
 name: practice
 
@@ -18,7 +18,6 @@ overrides:
 
 vary:
   - /defaults/model
-  - /defaults/executor
   - /environment/skills
 
 baseline: opus-old
@@ -57,26 +56,6 @@ variants:
   neon-new:
     overrides:
       model: gemini-4-neon
-    environment:
-      skills:
-        - ../../skills/${eval.parent}
-  fusion-old:
-    overrides:
-      model: auto
-      executor:
-        name: copilot-sdk
-        config:
-          autoTier: hydrafusion-max
-    environment:
-      skills:
-        - ../.baseline/skills/${eval.parent}
-  fusion-new:
-    overrides:
-      model: auto
-      executor:
-        name: copilot-sdk
-        config:
-          autoTier: hydrafusion-max
     environment:
       skills:
         - ../../skills/${eval.parent}
