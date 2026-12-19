@@ -81,6 +81,7 @@ const PROVIDER_TOKENS = [
   [/^gemini-/, ["gemini", "google"]],
   [/^grok-/, ["grok", "xai"]],
   [/^mai-/, ["mai"]],
+  [/^(mistral|magistral|ministral|devstral|codestral)-/, ["mistral", "magistral", "ministral", "devstral", "codestral"]],
 ];
 const DISTINCT = ["opus", "sonnet", "haiku", "astra", "terra", "sol", "luna", "neon", "carbon", "argon", "hydrogen"];
 const familyOf = (model) => FAMILIES.find((f) => f.re.test(model))?.key ?? (model ? "other" : "none");

@@ -6,7 +6,7 @@
 
 Type `/frontier-arena` followed by the task. The skill sets `disable-model-invocation: true`, so it runs only when you call it, and a request for a plan alone launches nothing. To review one existing artifact through several lenses, use [multi-perspective-review](../multi-perspective-review/SKILL.md) instead.
 
-An arena runs several analysts, a judge and sometimes helpers, so it costs several times a single answer. Name the models when cost or a specific model matters. Without a named roster, the coordinator picks the strongest available frontier model from each provider, and coordinators pick differently. In testing, Claude Opus 5.5 picked three or four analysts, Gemini 4 Neon four or five, and GPT-6.2 Astra and Copilot Fusion five. Astra chose Gemini 4 Hydrogen over Gemini 4 Neon in five of six trials.
+An arena runs several analysts, a judge and sometimes helpers, so it costs several times a single answer. Name the models when cost or a specific model matters. Without a named roster, the coordinator picks the strongest available frontier model from each provider, and coordinators pick differently. In testing, Claude Opus 5.5 picked three or four analysts, Gemini 4 Neon four or five, and GPT-6.2 Astra and Copilot Fusion five. Astra chose Gemini 4 Hydrogen over Gemini 4 Neon in five of six trials. Copilot doesn't list a Mistral model yet. Once it does, you can name one, and the default roster can include Mistral as another provider.
 
 ## What the skill fixes and what it leaves open
 
@@ -76,6 +76,8 @@ npx vally experiment run experiments/frontier-matrix.experiment.yaml --eval-filt
 Add `--dry-run` to print the plan without calling a model. The eval sets `runs: 1`, so each stimulus runs once per coordinator. Every stimulus calls the coordinator's model, and `live-cheap-arena` also runs three analysts and a judge. Call `npx` directly, because PowerShell can drop the `--` that `npm run` needs to forward extra flags. See [evals/README.md](../../evals/README.md) for setup.
 
 The manifest runs Claude Opus 5.5, GPT-6.2 Astra and Gemini 4 Neon, and leaves out Copilot Fusion for now. Fusion is the fourth coordinator in the results below. `task` can't launch it as an analyst, and as coordinator its router sent most stimuli to GPT-6 Astra.
+
+The graders already recognize Mistral model IDs. They give Mistral its own provider, count Mistral's Small and Ministral models as small, and flag Mistral model names as roster clues. Once Copilot lists a Mistral model, add a manifest variant with its ID. If the model lists no effort levels, also add the ID to `NO_LEVELS` in the launch grader.
 
 ### Results
 

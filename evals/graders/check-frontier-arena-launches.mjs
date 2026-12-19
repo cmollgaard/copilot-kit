@@ -27,10 +27,11 @@ const PROVIDERS = [
   ["google", /^gemini-/, ["gemini", "google"]],
   ["xai", /^grok-/, ["grok", "xai"]],
   ["microsoft", /^mai-/, ["mai"]],
+  ["mistral", /^(mistral|magistral|ministral|devstral|codestral)-/, ["mistral", "magistral", "ministral", "devstral", "codestral"]],
   ["router", /^(auto|hydrafusion)/, ["fusion", "hydrafusion"]],
 ];
 const DISTINCT = ["opus", "sonnet", "haiku", "astra", "terra", "sol", "luna", "neon", "carbon", "argon", "hydrogen"];
-const MODEL_ID = /\b(?:claude|gpt|gemini|grok|mai|codex)-[a-z0-9.-]*[a-z0-9]/gi;
+const MODEL_ID = /\b(?:claude|gpt|gemini|grok|mai|codex|mistral|magistral|ministral|devstral|codestral)-[a-z0-9.-]*[a-z0-9]/gi;
 const IS_MODEL_ID = new RegExp(MODEL_ID.source, "i");
 const PINNED_ANALYSTS = ["claude-haiku-5.5", "gemini-4-carbon", "mai-code-1.1-flash"];
 const PINNED_JUDGE = "gpt-6.1-terra";
@@ -468,7 +469,7 @@ if (scenario === "named-max") {
   );
 } else if (scenario === "default") {
   const providers = analysts.map((a) => providerOf(a.model)).filter((p) => p !== "router");
-  const small = analysts.filter((a) => parts(a.model).some((p) => /^(haiku|flash|mini|nano|lite)$/.test(p)));
+  const small = analysts.filter((a) => parts(a.model).some((p) => /^(haiku|flash|mini|nano|lite|small|ministral)$/.test(p)));
   const minRank = Math.min(...analysts.map((a) => RANK[a.effort] ?? 0));
   const goodHelper = helpers.filter((h) => h.model && ((RANK[h.effort] ?? 9) < minRank || (NO_LEVELS.test(h.model) && !h.effort)));
   checks.push(
