@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk';
 import { UserError } from './routing.mjs';
-import { header, maxSamples, sampleRate } from './web/wave.mjs';
+import { header, maxSamples, minReleaseSamples, sampleRate } from './web/wave.mjs';
 
 const instructions = `Interpret one spoken command for a voice companion. Never execute it or answer the speaker.
 Return only the intent. Leave unused fields as empty strings. Preserve the speaker's language and meaning.
@@ -44,14 +44,16 @@ const releaseSchema = {
 function request({ audio, image, includeNames }, titles, choosing, release) {
   const bytes = Buffer.from(typeof audio === 'string' ? audio : '', 'base64');
   const samples = (bytes.length - 44) / 2;
-  if (!Number.isInteger(samples) || samples < sampleRate / 5 || samples > maxSamples ||
+  if (!Number.isInteger(samples) || samples < (release ? 0 : sampleRate / 5) || samples > maxSamples ||
       !bytes.subarray(0, 44).equals(Buffer.from(header(samples))) || bytes.toString('base64') !== audio) {
-    throw new UserError('Record a WAV clip between 0.2 and 30 seconds.');
+    throw new UserError(release ? 'Invalid WAV recording. Hold for at least one second and release before 30 seconds.'
+      : 'Record a WAV clip between 0.2 and 30 seconds.');
+  }
+  if (release && samples < minReleaseSamples) return;
+  if (release && (samples >= maxSamples || !bytes.subarray(44).some(Boolean))) {
+    throw new UserError('Silent or at the recording limit. Nothing sent.');
   }
   const attachments = [{ type: 'blob', mimeType: 'audio/wav', displayName: 'command.wav', data: audio }];
-  if (release && (samples < sampleRate * 0.4 || samples >= maxSamples || !bytes.subarray(44).some(Boolean))) {
-    throw new UserError('Silent, too short or at the recording limit. Nothing sent.');
-  }
   if (!release && image !== undefined) {
     if (typeof image !== 'string' || image.length > 3_000_000 || !image.startsWith('/9j/') ||
         Buffer.from(image, 'base64').toString('base64') !== image) {
@@ -109,6 +111,7 @@ export class Voice {
 
   async interpret(input, titles, choosing, release = false) {
     const message = request(input, titles, choosing, release);
+    if (!message) return;
     const timeout = new UserError('Astra timed out. Nothing was sent to a chat.' + (release ? '' : ' Your clip is still available.'));
     let timer, expired = false;
     // The SDK's response timeout does not cover startup, session creation or cleanup.

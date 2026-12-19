@@ -98,7 +98,7 @@ test('only prepared desktop speech can advance a voice draft, never a typed choi
   await assert.rejects(act(browser, 'release'), /unavailable/);
   await assert.rejects(desktop([], { pinnedTpm: 'ahp-session:/different' }), /not be matched/);
   const app = await desktop([
-    spoken('switch', 'Design'), spoken('back'), spoken('choose', '1'), spoken('tell', 'Build', 'Review only'),
+    spoken('switch', 'Design'), spoken('back'), spoken('choose', '1'), spoken('tell', 'Build', 'Review only'), undefined,
   ], { pinnedTpm: 'ahp-session:/0' });
   await assert.rejects(act(app, 'release'), /unavailable/);
   await act(app, 'prepare');
@@ -108,8 +108,13 @@ test('only prepared desktop speech can advance a voice draft, never a typed choi
   assert.notEqual((await act(app, 'release')).preview.onRelease, true);
   await act(app, 'cancel');
   t.mock.timers.enable({ apis: ['Date'] });
-  await act(app, 'release');
-  t.mock.timers.tick(120_001);
+  const pending = await act(app, 'release');
+  t.mock.timers.tick(1_000);
+  const tap = await act(app, 'release');
+  assert.deepEqual(tap.choices, pending.choices);
+  assert.equal(tap.pendingText, 'Review only');
+  assert.equal(tap.preview, undefined);
+  t.mock.timers.tick(119_001);
   await assert.rejects(act(app, 'release'), /expired/);
   assert.equal(app.view().choices, undefined);
   assert.equal(app.view().preview, undefined);

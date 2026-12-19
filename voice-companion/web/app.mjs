@@ -1,5 +1,5 @@
 import { record, windowStill } from './capture.mjs';
-import { sampleRate, wave } from './wave.mjs';
+import { minReleaseSamples, wave } from './wave.mjs';
 
 const $ = id => document.getElementById(id);
 const session = id => state.sessions.find(item => item.id === id);
@@ -423,6 +423,9 @@ async function onDesktopMessage({ data }) {
   } else if (data === 'recording') {
     recording = true;
     notify('');
+  } else if (data === 'short') {
+    recording = false;
+    hideOverlay();
   } else if (data.startsWith('pcm:')) {
     if (!recording) return;
     recording = false;
@@ -434,9 +437,10 @@ async function onDesktopMessage({ data }) {
       let encoded;
       try {
         const samples = new Int16Array(Uint8Array.fromBase64(data.slice(4)).buffer);
-        if (samples.length >= sampleRate * 0.4 && samples.some(value => value !== 0)) {
+        if (samples.length < minReleaseSamples) hideOverlay();
+        else if (samples.some(value => value !== 0)) {
           encoded = new Uint8Array(await wave(samples).arrayBuffer()).toBase64();
-        } else notify('Silent or too short. Nothing sent.');
+        } else notify('Silent recording. Nothing sent.');
       } catch {
         notify('Could not prepare the recording. Nothing sent.', true);
       } finally {
@@ -447,13 +451,12 @@ async function onDesktopMessage({ data }) {
   } else {
     recording = false;
     const reasons = {
-      short: 'Hold until recording starts, then speak. Nothing sent.',
       limit: '30-second limit reached. Recording discarded. Nothing sent.',
       cancelled: 'Recording discarded. Nothing sent.',
       'device-error': 'Microphone unavailable. Check Windows microphone access and your default input.',
     };
     notify(reasons[data] ?? 'Recording stopped. Nothing sent.', true);
-    if (['short', 'limit'].includes(data) && !state.choices) hideTimer = setTimeout(hideOverlay, 2400);
+    if (data === 'limit' && !state.choices) hideTimer = setTimeout(hideOverlay, 2400);
   }
   lock();
 }

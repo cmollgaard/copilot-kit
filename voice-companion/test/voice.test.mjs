@@ -11,8 +11,9 @@ import { Companion } from '../companion.mjs';
 import { Voice } from '../voice.mjs';
 import { sampleRate, wave } from '../web/wave.mjs';
 
-const tone = Int16Array.from({ length: sampleRate / 2 }, (_, i) => 9000 * Math.sin(2 * Math.PI * 440 * i / sampleRate));
-const audio = Buffer.from(await wave(tone).arrayBuffer()).toString('base64');
+const tone = Int16Array.from({ length: sampleRate }, (_, i) => 9000 * Math.sin(2 * Math.PI * 440 * i / sampleRate));
+const encoded = async samples => Buffer.from(await wave(samples).arrayBuffer()).toString('base64');
+const audio = await encoded(tone.subarray(0, sampleRate / 2));
 const intent = { kind: 'tell', target: 'Design', text: 'Check the release' };
 
 test('only an opted-in still and names accompany a clip in a fresh, tool-free Astra session', async () => {
@@ -202,14 +203,18 @@ test('bundled SDK sends native audio to a local Responses fixture, with no Copil
   assert.ok(JSON.stringify(input).includes(audio), 'The WAV changed during delivery');
 });
 
-test('release sends native audio alone, requires an ending decision and rejects short or silent input locally', async t => {
+test('release ignores subsecond clips and sends a full second of native audio alone for an ending decision', async t => {
   const reply = { ...intent, ending: 'discard' };
   const { voice, requests } = await sdkFixture(t, reply);
   const release = audio => voice.interpret({ audio, includeNames: true, image: '/9j/2Q==' }, ['Private name'], false, true);
-  for (const samples of [tone.slice(0, sampleRate / 4), new Int16Array(sampleRate), new Int16Array(30 * sampleRate)]) {
-    await assert.rejects(release(Buffer.from(await wave(samples).arrayBuffer()).toString('base64')), /Silent/);
+  for (const length of [0, sampleRate / 10, sampleRate * 999 / 1000, sampleRate - 1]) {
+    assert.equal(await release(await encoded(tone.subarray(0, length))), undefined);
   }
-  assert.deepEqual(await release(audio), reply);
+  for (const samples of [new Int16Array(sampleRate), new Int16Array(30 * sampleRate)]) {
+    await assert.rejects(release(await encoded(samples)), /Silent/);
+  }
+  assert.equal(requests.length, 0);
+  assert.deepEqual(await release(await encoded(tone)), reply);
   assert.equal(requests.length, 1);
   const [request] = requests;
   const input = request.input.flatMap(item => item.content);

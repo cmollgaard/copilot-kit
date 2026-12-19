@@ -209,15 +209,17 @@ internal sealed class Overlay : Form
     internal void Press(bool singleKey = false)
     {
         if (!Ready || recording != null || (singleKey && !f8)) return;
+        // A quick tap can already be over when WM_HOTKEY arrives. It still opens setup when disarmed.
+        if (armed && !held(singleKey)) return;
         if (!Visible) { Position(); Show(); }
-        if (!CanRecord || !held(singleKey)) return;
+        if (!CanRecord) return;
         usingF8 = singleKey;
         available = false;
         recording = recorder();
         try
         {
-            recording.Start();
             duration.Restart();
+            recording.Start();
             release.Start();
             Browser.PostWebMessageAsString("recording");
         }
@@ -231,7 +233,7 @@ internal sealed class Overlay : Form
     {
         if (recording == null) return;
         if (elapsed >= 30000) Finish("limit");
-        else if (!held(usingF8)) Finish(elapsed < 400 ? "short" : null);
+        else if (!held(usingF8)) Finish(elapsed < 1000 ? "short" : null);
     }
 
     void Finish(string cancellation)

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 // Separate entry point: no physical keystrokes, microphone, or work accounts.
 internal sealed class Check : IRecording
 {
+    const int Rate = 24000, BytesPerSecond = Rate * sizeof(short);
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, int key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -24,7 +25,7 @@ internal sealed class Check : IRecording
         using (var stream = new MemoryStream())
         using (var synth = new SpeechSynthesizer())
         {
-            synth.SetOutputToAudioStream(stream, new SpeechAudioFormatInfo(24000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+            synth.SetOutputToAudioStream(stream, new SpeechAudioFormatInfo(Rate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
             synth.Speak(phrase);
             synth.SetOutputToNull();
             return stream.ToArray();
@@ -81,10 +82,26 @@ internal sealed class Check : IRecording
     static async Task Say(Overlay window, string phrase, string result, bool single = false)
     {
         pcm = Speak(phrase);
+        if (pcm.Length < BytesPerSecond) Array.Resize(ref pcm, BytesPerSecond);
         await Hold(window, single);
-        await Task.Delay(450);
+        await Task.Delay(1050);
         held = false;
         await Wait(window, phrase, () => stopped == started && !activated, result);
+    }
+
+    static async Task Tap(Overlay window, bool single, int holdMs, int clipMs)
+    {
+        pcm = new byte[BytesPerSecond * clipMs / 1000];
+        pcm[0] = 1;
+        var uploads = await window.Browser.ExecuteScriptAsync("window.uploads");
+        await Hold(window, single);
+        held = false;
+        window.Poll(holdMs);
+        await Wait(window, String.Format("Ignored {0} ms hold / {1} ms clip.", holdMs, clipMs),
+            () => !window.Visible && window.CanRecord && stopped == started,
+            "byId('notice').hidden && byId('review').hidden && byId('recover').hidden");
+        if (await window.Browser.ExecuteScriptAsync("window.uploads") != uploads)
+            throw new Exception("A tap reached the server.");
     }
 
     static async void Run(Overlay window)
@@ -96,6 +113,12 @@ internal sealed class Check : IRecording
             window.Activated += (sender, e) => activated = true;
             await window.Browser.ExecuteScriptAsync(@"
                 window.byId = id => document.getElementById(id);
+                const request = window.fetch;
+                window.uploads = 0;
+                window.fetch = (...args) => {
+                    if (JSON.parse(args[1].body).action === 'release') window.uploads++;
+                    return request(...args);
+                };
                 window.loseReply = action => {
                     const original = window.fetch;
                     window.fetch = async (...args) => {
@@ -105,11 +128,10 @@ internal sealed class Check : IRecording
                         throw new TypeError('Fixture dropped a reply');
                     };
                 };");
-            held = true;
+            held = false;
             window.Press();
             await Wait(window, "First shortcut shows consent, mic disabled.", () => window.Visible && started == 0,
                 "byId('arm').disabled && !byId('f8').checked && byId('connect').offsetWidth > 0");
-            held = false;
             await window.Browser.ExecuteScriptAsync("loseReply('connect'); byId('connect').click()");
             await Wait(window, "Lost load reply.", () => !window.CanRecord, "!byId('recover').hidden && !byId('recover').disabled");
             await window.Browser.ExecuteScriptAsync("byId('recover').click()");
@@ -119,10 +141,16 @@ internal sealed class Check : IRecording
             await Wait(window, "Armed and hidden.", () => !window.Visible && window.CanRecord, "byId('f8').checked");
             if (!isolated && ShortcutFree(true)) throw new Exception("F8 was not registered.");
 
-            await Hold(window, false);
+            window.Press(true);
+            if (window.Visible || started != 0) throw new Exception("An already released shortcut opened the overlay.");
+            await Tap(window, false, 999, 1000);
+            pcm = Speak("Check.");
+            Array.Resize(ref pcm, BytesPerSecond);
+            await Hold(window, true);
             held = false;
-            window.Poll(100);
-            await Wait(window, "Tap discarded.", () => window.CanRecord, "byId('notice').textContent.includes('Nothing sent')");
+            window.Poll(1000);
+            await Wait(window, "Exactly one second accepted.", () => window.CanRecord && stopped == started,
+                "window.uploads === 1 && byId('notice').textContent.includes('accepted the turn for TPM')");
             await Hold(window, true);
             window.Poll(30000);
             held = false;
@@ -136,6 +164,7 @@ internal sealed class Check : IRecording
             await Say(window, "Tell Build, check the release.", "byId('choices').children.length === 2");
             await Say(window, "Number two. Discard.", "byId('notice').textContent.includes('Cancelled') && byId('clarify').hidden");
             await Say(window, "Tell Build, do not discard the patch.", "byId('choices').children.length === 2", true);
+            await Tap(window, true, 1000, 999);
             await Say(window, "Number two.", "byId('notice').textContent.includes('queued follow-up for Build Web')");
             await Say(window, "An unclear ending.", "byId('notice').textContent.includes('Unclear') && byId('review').hidden");
             await window.Browser.ExecuteScriptAsync("loseReply('confirm')");

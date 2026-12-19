@@ -1,4 +1,5 @@
 export const sampleRate = 24_000;
+export const minReleaseSamples = sampleRate;
 export const maxSamples = 30 * sampleRate;
 
 export function header(samples) {

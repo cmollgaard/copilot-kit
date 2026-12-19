@@ -20,6 +20,9 @@ Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Interpret
 4. Select **Enable mic + auto-send** once. The overlay hides.
 5. Hold **Ctrl+Alt+Space** or your enabled **F8** key. Wait for **Recording**, speak, then release to send.
 
+Recording starts immediately. If the hold or recording lasts less than one second, the overlay hides without uploading anything.
+Any pending choice stays available for your next hold. A full second counts. At 30 seconds, the companion discards the recording locally.
+
 **Release sends without a preview.** Astra interprets the audio directly. The chat gets text, not audio, session names or a screenshot.
 To cancel, finish with a separate spoken **"discard"** before releasing. Astra still receives the audio to detect cancellation.
 "Tell Design to keep the draft. Discard." cancels the whole command. "Tell Design not to discard the draft" delivers the message.
@@ -27,7 +30,7 @@ If you need to check the wording first, type a message or use the browser instea
 
 "Tell Design" sends once. "Switch to Design" changes the recipient until you switch again or say "Back to TPM".
 If several sessions match, hold again and say the number or "discard". Choices expire after two minutes.
-The overlay briefly shows host acceptance or queueing, then hides. A tap under 400 ms or a 30-second timeout discards the clip locally.
+The overlay briefly shows host acceptance or queueing, then hides.
 If the ending is unclear or the destination changes, the companion does not send automatically.
 
 Right-click the **Voice companion** icon in the notification area or its overflow menu.

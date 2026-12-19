@@ -157,6 +157,7 @@ export class Companion {
       try {
         const expired = () => expires && Date.now() >= expires;
         const result = !expired() && await this.voice.interpret({ audio: input.audio }, [], Boolean(this.pending), true);
+        if (result === undefined) return; // A short clip leaves any pending choice intact.
         if (expired()) throw new UserError('That choice expired. Nothing sent. Repeat the whole message.');
         intent = releaseIntent(result);
       } catch (error) {

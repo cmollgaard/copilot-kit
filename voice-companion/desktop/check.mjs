@@ -8,6 +8,7 @@ import { runDesktop } from './launch.mjs';
 
 // The desktop synthesizes these utterances locally. Stub only the model replies and destination.
 const replies = [
+  ['message', '', 'Check'],
   ['tell', 'Design', 'Review the plan'],
   ['switch', 'Design', '', 'discard'],
   ['tell', 'Build', 'Check the release'],
@@ -28,11 +29,12 @@ voice.client = {
         assert.equal(audio.mimeType, 'audio/wav');
         const clip = Buffer.from(audio.data, 'base64');
         const samples = (clip.length - 44) / 2;
-        assert.ok(samples >= sampleRate * 0.4 && clip.subarray(44).some(Boolean));
+        assert.ok(samples >= sampleRate && clip.subarray(44).some(Boolean));
         assert.deepEqual(clip.subarray(0, 44), Buffer.from(header(samples)));
         assert.ok(request.responseSchema.required.includes('ending'));
         assert.doesNotMatch(request.prompt, /Fixture only|Build Web/);
         const [kind, target, text, ending = 'clear'] = replies.shift();
+        if (text === 'Check') assert.equal(samples, sampleRate);
         return { data: { content: JSON.stringify({ kind, target, text, ending }) } };
       },
       async disconnect() {},
@@ -71,7 +73,7 @@ try {
   assert.equal(loads, 1);
   assert.equal(replies.length, 0);
   assert.deepEqual(deliveries, [
-    ['Design', 'Review the plan'], ['Build Web', 'Do not discard the patch'], ['TPM', 'Only once'],
+    ['TPM', 'Check'], ['Design', 'Review the plan'], ['Build Web', 'Do not discard the patch'], ['TPM', 'Only once'],
   ]);
   console.log('Generated speech passed through WebView. Fake model and host only, no devices or retries.');
 } finally {
