@@ -121,10 +121,21 @@ internal sealed class Overlay : Form
     void Position()
     {
         var area = (Visible ? Screen.FromControl(this) : Screen.FromPoint(Cursor.Position)).WorkingArea;
-        double scale = GetDpiForWindow(Handle) / 96.0;
-        int width = Math.Min(area.Width - 32, (int)((height == 0 ? 1040 : 420) * scale));
-        int size = Math.Min(area.Height - 48, (int)Math.Ceiling((height == 0 ? 760 : height) * scale));
-        Bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Bottom - size - 24, width, size);
+        uint dpi = GetDpiForWindow(Handle);
+        Bounds = Placement(area, height, dpi);
+        // Moving the hidden window to the pointer's monitor can change its DPI.
+        uint targetDpi = GetDpiForWindow(Handle);
+        if (targetDpi != dpi) Bounds = Placement(area, height, targetDpi);
+    }
+
+    internal static Rectangle Placement(Rectangle area, int height, uint dpi)
+    {
+        area.Inflate(-16, -24);
+        double scale = dpi / 96.0;
+        int width = Math.Min(area.Width, (int)((height == 0 ? 1040 : 420) * scale));
+        int size = Math.Min(area.Height, (int)Math.Ceiling((height == 0 ? 760 : height) * scale));
+        int left = height == 0 ? area.Left + (area.Width - width) / 2 : area.Right - width;
+        return new Rectangle(left, area.Bottom - size, width, size);
     }
 
     void OpenSettings()

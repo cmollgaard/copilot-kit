@@ -1,9 +1,11 @@
 using System;
+using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Speech.AudioFormat;
 using System.Speech.Synthesis;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 // Separate entry point: no physical keystrokes, microphone, or work accounts.
 internal sealed class Check : IRecording
@@ -50,12 +52,29 @@ internal sealed class Check : IRecording
         return UnregisterHotKey(IntPtr.Zero, 2);
     }
 
+    static bool AtCorner(Rectangle area, Rectangle bounds)
+    {
+        return area.Contains(bounds) && bounds.Right == area.Right - 16 && bounds.Bottom == area.Bottom - 24;
+    }
+
+    static void CheckPlacement()
+    {
+        foreach (var area in new[] { new Rectangle(-1920, -240, 1880, 1040), new Rectangle(1920, 40, 480, 360) })
+        {
+            var compact = Overlay.Placement(area, 180, 144);
+            var tall = Overlay.Placement(area, 1200, 144);
+            if (!AtCorner(area, compact) || !AtCorner(area, tall) || tall.Height <= compact.Height)
+                throw new Exception("Compact overlay lost its anchor on a scaled work area.");
+        }
+    }
+
     static async Task Wait(Overlay window, string label, Func<bool> native, string expression)
     {
         for (int i = 0; i < 100; i++)
         {
             if (native() && await window.Browser.ExecuteScriptAsync(expression) == "true")
             {
+                if (activated) throw new Exception("Overlay activated during: " + label);
                 Console.WriteLine(label);
                 return;
             }
@@ -74,9 +93,11 @@ internal sealed class Check : IRecording
         var foreground = GetForegroundWindow();
         window.Press(single);
         window.Press(single);
+        var area = Screen.FromControl(window).WorkingArea;
         await Wait(window, single ? "F8 hold." : "Chord hold.", () =>
-            window.Visible && window.TopMost && started == before + 1, "byId('micState').textContent === 'Recording'");
-        if (activated || GetForegroundWindow() != foreground) throw new Exception("Hold changed foreground focus.");
+            window.Visible && window.TopMost && started == before + 1 && AtCorner(area, window.Bounds),
+            "byId('micState').textContent === 'Recording'");
+        if (GetForegroundWindow() != foreground) throw new Exception("Hold changed foreground focus.");
     }
 
     static async Task Say(Overlay window, string phrase, string result, bool single = false)
@@ -86,7 +107,7 @@ internal sealed class Check : IRecording
         await Hold(window, single);
         await Task.Delay(1050);
         held = false;
-        await Wait(window, phrase, () => stopped == started && !activated, result);
+        await Wait(window, phrase, () => stopped == started, result);
     }
 
     static async Task Tap(Overlay window, bool single, int holdMs, int clipMs)
@@ -108,6 +129,7 @@ internal sealed class Check : IRecording
     {
         try
         {
+            CheckPlacement();
             if (window.Visible || window.CanRecord || (!isolated && (ShortcutFree() || !ShortcutFree(true))))
                 throw new Exception("Invalid initial shortcut state or F8 unavailable.");
             window.Activated += (sender, e) => activated = true;
@@ -132,6 +154,13 @@ internal sealed class Check : IRecording
             window.Press();
             await Wait(window, "First shortcut shows consent, mic disabled.", () => window.Visible && started == 0,
                 "byId('arm').disabled && !byId('f8').checked && byId('connect').offsetWidth > 0");
+            var area = Screen.FromControl(window).WorkingArea;
+            await window.Browser.ExecuteScriptAsync("byId('viewMode').click()");
+            await Wait(window, "Sessions & typing is centered.", () => area.Contains(window.Bounds) &&
+                Math.Abs((window.Left - area.Left) - (area.Right - window.Right)) <= 1, "!document.documentElement.classList.contains('compact')");
+            await window.Browser.ExecuteScriptAsync("byId('viewMode').click()");
+            await Wait(window, "Compact view returns to the bottom right.", () => AtCorner(area, window.Bounds),
+                "document.documentElement.classList.contains('compact')");
             await window.Browser.ExecuteScriptAsync("loseReply('connect'); byId('connect').click()");
             await Wait(window, "Lost load reply.", () => !window.CanRecord, "!byId('recover').hidden && !byId('recover').disabled");
             await window.Browser.ExecuteScriptAsync("byId('recover').click()");

@@ -12,6 +12,7 @@ Double-click `overlay.cmd` or run this from the repository root:
 
 The first launch downloads pinned packages from npm and NuGet. It uses the Windows .NET Framework compiler and Edge WebView2 Runtime.
 The companion starts hidden with the microphone disabled. Open the VS Code Agents window first.
+The compact overlay opens at the bottom right of the screen under your pointer. **Sessions & typing** stays centered.
 Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Interpretation and chat turns can consume credits.
 
 1. Tap **Ctrl+Alt+Space**. If needed, select **Load VS Code sessions**.
