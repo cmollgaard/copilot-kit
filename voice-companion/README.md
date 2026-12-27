@@ -1,6 +1,8 @@
 # Try the Windows voice companion
 
 Use Windows 11 and 64-bit Node.js 24 or newer. The kit installer does not install this app.
+For live use, [choose an Agent Host Protocol (AHP) host](#route-to-existing-chats) before launch.
+You can use a standalone host without VS Code or a tunnel. With no configured endpoints, the companion looks for local VS Code sessions.
 
 ## Talk while you work
 
@@ -11,12 +13,12 @@ Double-click `overlay.cmd` or run this from the repository root:
 ```
 
 The first launch downloads pinned packages from npm and NuGet. It uses the Windows .NET Framework compiler and Edge WebView2 Runtime.
-The companion starts hidden with the microphone disabled. Open the VS Code Agents window first.
+The companion starts hidden with the microphone disabled.
 The compact overlay opens on the screen under your pointer and grows downward.
 It sits 48 logical pixels below the top of the work area and 16 from the right. **Sessions & typing** stays centered.
 Use an existing GitHub Copilot sign-in with access to `gpt-6.3-astra`. Interpretation and chat turns can consume credits.
 
-1. Tap **Ctrl+Alt+Space**. If needed, select **Load VS Code sessions**.
+1. Tap **Ctrl+Alt+Space**. If needed, select **Load AHP sessions** or **Load VS Code sessions**.
 2. Check **Live sessions** and the recipient. Use **Sessions & typing** to change it.
 3. Optionally check **Also use F8**. While enabled, the companion reserves F8 even in other apps.
 4. Select **Enable mic + auto-send** once. The overlay hides.
@@ -31,7 +33,8 @@ To cancel, finish with a separate spoken **"discard"** before releasing. Astra s
 Astra can mishear a cancellation. Type a message or use the browser if you need to review before sending.
 
 "Tell Design" sends once. "Switch to Design" changes the recipient until you switch again or say "Back to TPM".
-If several sessions match, hold again and say the number or "discard". Choices expire after two minutes.
+If several sessions match, hold again and say the number or "discard".
+After two minutes, the voice menu expires even if you type a name or click a number. Cancel or repeat the whole command.
 The overlay briefly shows host acceptance or queueing, then hides.
 If the ending is unclear or the destination changes, the companion does not send automatically.
 
@@ -77,23 +80,24 @@ Select **Stop companion** or press **Ctrl+C** in the launcher. Closing the windo
 
 ## Route to existing chats
 
-For typed messages, run `.\voice-companion\start.cmd --live`. You can preview and confirm text without enabling the microphone.
-For local VS Code, open the Agents window and make sure `code-tunnel.exe` is on `PATH`.
-Leave `VOICE_AHP_URL` and its variants unset. The companion uses the running editor's local Agent Host, without opening a tunnel.
-To preload a specific local desktop recipient, set `VOICE_TPM_SESSION` to its exact `ahp-session:/...` resource for this launch.
-The session must match `VOICE_TPM` or the default title `TPM`. The companion checks its chat without enabling the mic.
-
-To use forwarded hosts instead, supply their process environment variables privately before launch.
-Never put connection details in this repository or shell history.
+For a standalone AHP host, set a loopback endpoint in the launcher's environment. This skips editor discovery, even if the host is unavailable.
+Keep connection details out of this repository and shell history.
 
 | Variable | What to supply |
 |---|---|
-| `VOICE_AHP_URL` | An already authorized `ws:` or `wss:` endpoint on `127.0.0.1` or `[::1]`. |
-| `VOICE_AHP_URL_WORK` | Optional additional endpoint. Replace `WORK` with a short label for each host. |
+| `VOICE_AHP_URL` | An authorized `ws:` or `wss:` endpoint on `127.0.0.1` or `[::1]`, labeled `Primary`. |
+| `VOICE_AHP_URL_WORK` | A named endpoint, alone or alongside others. Replace `WORK` with a distinct label starting with a letter. |
 | `VOICE_TPM` | Optional exact session title for either connection mode. Defaults to `TPM`. Duplicate titles require a manual choice. |
 
 For a Dev Tunnel, authenticate and forward the endpoint to loopback first. The companion does not open tunnels or negotiate separate host sign-ins.
 Use a trusted machine and trusted endpoints. The app serves its controls on loopback, not behind a separate login.
+
+For local VS Code instead, leave all `VOICE_AHP_URL` variables unset, open the Agents window and put `code-tunnel.exe` on `PATH`.
+The companion uses the CLI to find local pipes, not to open a tunnel.
+Only in this mode can the overlay preload `VOICE_TPM_SESSION`, an exact `ahp-session:/...` resource.
+It checks the title and chat before selecting that session with the mic off.
+
+For typed messages, run `.\voice-companion\start.cmd --live`. You can preview and confirm text without enabling the microphone.
 
 1. In the overlay or live browser, select **Load VS Code sessions** or **Load AHP sessions**.
 2. Choose **Default TPM** if needed. In the overlay, open **Sessions & typing** first. Check the host label and session code for duplicate titles.
@@ -102,6 +106,11 @@ Use a trusted machine and trusted endpoints. The app serves its controls on loop
 
 Only named, non-archived AHP sessions appear. A Project or TPM must be visible to the selected host.
 The companion uses the existing default chat or a sole chat. It rejects ambiguous, changed and read-only destinations.
+
+If any host disconnects or returns an incomplete list, the companion stops routing to all hosts.
+Copy any draft and dismiss it, or cancel a pending choice. Select **Refresh sessions** to reconnect.
+Refresh clears the current recipient and default TPM. A familiar title or session code does not prove the host is the same.
+Choose your recipient again and re-enable desktop voice if needed. Refresh never sends a message.
 
 If the chat is busy at preview or confirmation, the companion appends a follow-up behind existing work.
 It never steers the current turn, answers questions or approves tools. A queued turn can start immediately if the chat becomes idle.

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk';
 import { createHosts } from '../ahp.mjs';
 import { Companion } from '../companion.mjs';
+import { endpointSource } from '../endpoints.mjs';
 import { Voice } from '../voice.mjs';
 import { sampleRate, wave } from '../web/wave.mjs';
 
@@ -232,7 +233,9 @@ test('synthetic audio routes reviewed text into an existing local SDK chat only 
   assert.equal(url.hostname, '127.0.0.1');
   assert.ok(listener.token);
   url.searchParams.set('tkn', listener.token);
-  const host = createHosts({ Fixture: url.href });
+  const host = createHosts(endpointSource({ VOICE_AHP_URL_Fixture: url.href }, {
+    discover: () => assert.fail('A standalone SDK host must not need editor discovery'),
+  }));
   t.after(() => host.close());
   const app = new Companion({ host, voice: sdk.voice });
   const run = (action, fields) => app.act(action, { revision: app.revision, ...fields });

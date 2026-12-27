@@ -49,16 +49,15 @@ test('voice clarification keeps the original body and refuses replacement comman
   assert.equal(chosen.preview.recipient, 'web');
 });
 
-async function desktop(replies, { pinnedTpm, enabled = true } = {}) {
-  const sessions = ['TPM', 'Design', 'Build Web', 'Build Windows'].map((title, id) =>
-    ({ title, id: String(id), resource: `ahp-session:/${id}`, clientId: 'fixture' }));
+async function desktop(replies, { enabled = true } = {}) {
+  const sessions = ['TPM', 'Design', 'Build Web', 'Build Windows'].map((title, id) => ({ title, id: String(id) }));
   const host = {
-    localEditors: true, list: async () => sessions,
-    review: async s => ({ sessionTitle: s.title, clientId: s.clientId, resource: `ahp-chat:/${s.id}` }),
+    list: async () => sessions,
+    review: async s => ({ label: s.title }),
     send: async () => assert.fail('Only the native release handler may request confirmation'),
   };
   const voice = { interpret: async () => replies.shift() };
-  const app = new Companion({ desktop: enabled, host, voice, pinnedTpm });
+  const app = new Companion({ desktop: enabled, host, voice });
   await act(app, 'connect');
   return app;
 }
@@ -107,10 +106,9 @@ test('only prepared desktop speech can advance a voice draft, never a typed choi
   const browser = await desktop([], { enabled: false });
   await assert.rejects(act(browser, 'prepare'), /unavailable/);
   await assert.rejects(act(browser, 'release'), /unavailable/);
-  await assert.rejects(desktop([], { pinnedTpm: 'ahp-session:/different' }), /not be matched/);
   const app = await desktop([
     spoken('switch', 'Design'), spoken('back'), spoken('choose', '1'), spoken('tell', 'Build', 'Review only'), undefined,
-  ], { pinnedTpm: 'ahp-session:/0' });
+  ]);
   await assert.rejects(act(app, 'release'), /unavailable/);
   await act(app, 'prepare');
   assert.equal((await act(app, 'release')).current, '1');
@@ -129,6 +127,46 @@ test('only prepared desktop speech can advance a voice draft, never a typed choi
   await assert.rejects(act(app, 'release'), /expired/);
   assert.equal(app.view().choices, undefined);
   assert.equal(app.view().preview, undefined);
+});
+
+test('voice Tell and Switch choices expire for buttons, typed names and speech, but cancel stays available', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  for (const command of [spoken('tell', 'Build', 'Review only'), spoken('switch', 'Build')]) {
+    const replies = Array(6).fill(command);
+    const app = await desktop(replies);
+    await act(app, 'prepare');
+    for (const choice of ['2', 'Build Web', 'speech']) {
+      assert.deepEqual((await act(app, 'release')).choices, ['2', '3']);
+      t.mock.timers.tick(choice === 'Build Web' ? 120_001 : 120_000);
+      await assert.rejects(choice === 'speech' ? act(app, 'release') : type(app, choice), /expired/);
+      assert.equal(app.view().choices, undefined);
+      assert.equal(app.view().preview, undefined);
+      assert.equal(app.current, '0');
+    }
+    assert.equal(replies.length, 3);
+    for (const cancel of [() => type(app, 'cancel'), () => act(app, 'cancel')]) {
+      await act(app, 'release');
+      t.mock.timers.tick(120_000);
+      assert.equal((await cancel()).choices, undefined);
+    }
+    await act(app, 'release');
+    t.mock.timers.tick(119_999);
+    const chosen = await type(app, '2');
+    assert.equal(chosen.preview?.recipient ?? chosen.current, '3');
+    assert.notEqual(chosen.preview?.onRelease, true);
+  }
+});
+
+test('a spoken choice that finishes interpreting at the deadline cannot switch recipients', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const app = await desktop([spoken('switch', 'Build'), spoken('choose', '1')]);
+  await act(app, 'prepare');
+  await act(app, 'release');
+  const picking = act(app, 'release');
+  t.mock.timers.tick(120_000);
+  await assert.rejects(picking, /expired/);
+  assert.equal(app.current, '0');
+  assert.equal(app.view().choices, undefined);
 });
 
 test('a corrected recipient replaces the first without losing negation or Nordic terms', async () => {
@@ -163,15 +201,15 @@ test('unknown or incomplete routing commands never fall through to the current c
 
 test('a live launch cannot route to examples or upload a clip before it has sessions', async () => {
   let calls = 0;
-  const host = { localEditors: true, list: async () => { throw new UserError('No host'); } };
+  const host = { loadLabel: 'Load fixture', list: async () => { throw new UserError('No host'); } };
   const app = new Companion({ host, voice: { interpret: async () => { calls++; } } });
   assert.deepEqual(app.view().sessions, []);
   assert.equal(app.view().current, null);
   assert.equal(app.view().tpm, null);
-  await assert.rejects(type(app, 'Tell TPM: hello'), /Load VS Code/);
+  await assert.rejects(type(app, 'Tell TPM: hello'), /Load fixture/);
   await assert.rejects(act(app, 'connect'), /No host/);
-  await assert.rejects(type(app, 'Tell TPM: hello'), /Load VS Code/);
-  await assert.rejects(act(app, 'voice'), /Load VS Code/);
+  await assert.rejects(type(app, 'Tell TPM: hello'), /Load fixture/);
+  await assert.rejects(act(app, 'voice'), /Load fixture/);
   host.list = async () => [];
   await act(app, 'connect');
   await assert.rejects(type(app, 'Tell TPM: hello'), /no available sessions/i);
@@ -205,7 +243,7 @@ test('disconnecting blocks stale recipients and consumes an outstanding approval
 test('live preview binds the chosen session, chat and text and is single use even on failure', async () => {
   const list = [{ id: 'x', title: 'Lead' }, { id: 'y', title: 'Lead' }];
   const sent = [];
-  const chat = { label: 'Launch', resource: 'chat-id' };
+  const chat = { label: 'Launch' };
   const host = {
     list: async () => list,
     review: async () => chat,

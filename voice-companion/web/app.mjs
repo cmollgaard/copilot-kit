@@ -152,11 +152,11 @@ function render() {
     : session(current)?.detail ?? 'Set a TPM or switch to a session.';
   $('back').hidden = !tpm || current === tpm;
   $('source').textContent = disconnected ? 'List out of date. Refresh to reconnect.'
-    : !canConnect ? 'Example sessions' : state.localEditors ? 'Local VS Code Agent Host' : 'Configured AHP hosts';
+    : canConnect ? state.sourceLabel : 'Example sessions';
   $('count').textContent = sessions.length;
   $('connect').hidden = !canConnect;
   $('connect').className = needsHost() ? 'primary' : 'quiet';
-  $('connect').textContent = connected ? 'Refresh sessions' : state.localEditors ? 'Load VS Code sessions' : 'Load AHP sessions';
+  $('connect').textContent = connected ? 'Refresh sessions' : state.loadLabel;
   $('sessions').replaceChildren(...sessions.map(item => itemButton(item)));
   $('tpm').replaceChildren(...sessions.map(item => new Option(`${item.title} / ${item.detail}`, item.id)));
   if (!tpm) $('tpm').prepend(new Option('Choose a session', ''));

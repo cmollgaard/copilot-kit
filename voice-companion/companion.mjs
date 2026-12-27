@@ -6,12 +6,11 @@ export class Companion {
   revision = 0;
   notice = '';
 
-  constructor({ host, voice, defaultName = 'TPM', desktop = false, pinnedTpm } = {}) {
+  constructor({ host, voice, defaultName = 'TPM', desktop = false } = {}) {
     this.host = host;
     this.voice = voice;
     this.defaultName = defaultName;
     this.desktop = desktop;
-    this.pinnedTpm = pinnedTpm;
     this.sessions = host ? [] : examples;
     this.current = this.tpm = host ? null : 'lead';
   }
@@ -24,7 +23,8 @@ export class Companion {
       revision, current, tpm, connected, notice,
       activity: this.activity && { ...this.activity },
       disconnected: connected && this.host.disconnected,
-      canConnect: Boolean(this.host), localEditors: Boolean(this.host?.localEditors), canRecord: Boolean(voice),
+      canConnect: Boolean(this.host), sourceLabel: this.host?.label, loadLabel: this.host?.loadLabel,
+      canRecord: Boolean(voice),
       canPublish: Boolean(voice?.canPublish), published: Boolean(voice?.published),
       sessions: this.sessions.map(({ id, title, detail }) => ({ id, title, detail })),
       choices: pending?.choices.map(s => s.id),
@@ -32,7 +32,7 @@ export class Companion {
       preview: draft && {
         id: draft.id, recipient: draft.session.id, text: draft.text, once: draft.once,
         onRelease: draft.onRelease,
-        chat: draft.chat?.label, queued: draft.chat?.queued, waiting: draft.chat?.waiting, error: draft.error,
+        chat: draft.review?.label, queued: draft.review?.queued, waiting: draft.review?.waiting, error: draft.error,
       },
     };
   }
@@ -58,17 +58,17 @@ export class Companion {
     }
   }
 
-  async voiceDestination(session, named = false) {
+  async review(session, options) {
     if (!session) throw new UserError('Choose a live recipient before enabling voice.');
     this.activity.step = 'review';
-    const chat = await this.host.review(session, { automatic: true, named });
-    const pinned = session.voiceChat;
-    if (!chat.resource || chat.sessionTitle !== session.title || chat.clientId !== session.clientId ||
-        this.host.disconnected || (pinned && (pinned.resource !== chat.resource || pinned.title !== chat.title))) {
-      throw new UserError('The voice destination changed. Nothing sent. Refresh sessions and check the chat.');
+    return this.host.review(session, options);
+  }
+
+  checkChoiceExpiry() {
+    if (this.pending?.expires && Date.now() >= this.pending.expires) {
+      this.pending = undefined;
+      throw new UserError('That choice expired. Nothing sent. Repeat the whole message.');
     }
-    session.voiceChat = chat;
-    return chat;
   }
 
   async update(action, input) {
@@ -88,7 +88,7 @@ export class Companion {
       if (Date.now() >= draft.expires) throw new UserError('Preview expired. Prepare a new one.');
       if (this.host) {
         if (!this.connected || this.host.disconnected) throw new UserError('Host disconnected. Check the chat before trying again.');
-        const delivery = await this.host.send(draft.session, draft.chat, draft.text);
+        const delivery = await this.host.send(draft.session, draft.review, draft.text);
         if (delivery === 'queued') this.notice = `Host confirmed a queued follow-up for ${draft.session.title}.`;
         else if (delivery === 'started') this.notice = `Host accepted the turn for ${draft.session.title}.`;
         else throw new UserError('Delivery unconfirmed. Check the chat before trying again.');
@@ -102,19 +102,20 @@ export class Companion {
     if (action === 'connect' && this.host && !this.pending) {
       this.activity.step = 'connect';
       this.voiceReady = false;
+      this.sessions = [];
+      this.current = this.tpm = null;
       const list = await this.host.list();
-      const has = id => list.some(s => s.id === id);
-      if (!this.connected && this.pinnedTpm) {
-        const matches = list.filter(s => s.resource === this.pinnedTpm);
-        if (!this.host.localEditors || matches.length !== 1 || matches[0].title !== this.defaultName) {
-          throw new UserError('The requested local TPM could not be matched. No other session was selected.');
+      // Only the initial load can select a default. Refresh opens new connections.
+      if (!this.connected) {
+        if (this.host.resolvePin) {
+          const pinned = this.host.resolvePin(list, this.defaultName);
+          await this.review(pinned, { automatic: true });
+          this.tpm = pinned.id;
+        } else {
+          this.tpm = findDefault(list, this.defaultName);
         }
-        await this.voiceDestination(matches[0]);
-        this.tpm = matches[0].id;
-      } else {
-        this.tpm = this.connected ? (has(this.tpm) ? this.tpm : null) : findDefault(list, this.defaultName);
+        this.current = this.tpm;
       }
-      this.current = !this.connected ? this.tpm : (has(this.current) ? this.current : null);
       this.connected = true;
       this.sessions = list;
       this.notice = !list.length ? 'The host lists no available sessions.'
@@ -128,12 +129,12 @@ export class Companion {
       return;
     }
     if (this.host) {
-      if (!this.connected) throw new UserError(this.host.localEditors ? 'Load VS Code sessions first.' : 'Load AHP sessions first.');
+      if (!this.connected) throw new UserError(`${this.host.loadLabel} first.`);
       if (this.host.disconnected) throw new UserError('Host disconnected. Refresh the session list.');
       if (!this.sessions.length) throw new UserError('The host lists no available sessions. Refresh the session list.');
     }
     if (action === 'prepare' && this.desktop && this.host && this.voice && !this.pending) {
-      await this.voiceDestination(this.sessions.find(s => s.id === this.current));
+      await this.review(this.sessions.find(s => s.id === this.current), { automatic: true });
       this.voiceReady = true;
       return;
     }
@@ -151,26 +152,27 @@ export class Companion {
     let intent;
     if (action === 'type' && typeof input.text === 'string') {
       intent = parseTyped(input.text, this.sessions, this.pending);
-    } else if (release) {
+    } else if (release || (action === 'voice' && this.voice)) {
       this.activity.step = 'voice';
-      const expires = this.pending?.expires;
+      this.checkChoiceExpiry();
       try {
-        const expired = () => expires && Date.now() >= expires;
-        const result = !expired() && await this.voice.interpret({ audio: input.audio }, [], Boolean(this.pending), true);
-        if (result === undefined) return; // A short clip leaves any pending choice intact.
-        if (expired()) throw new UserError('That choice expired. Nothing sent. Repeat the whole message.');
-        intent = releaseIntent(result);
+        if (release) {
+          const result = await this.voice.interpret({ audio: input.audio }, [], Boolean(this.pending), true);
+          if (result === undefined) return; // A short clip leaves any pending choice intact.
+          intent = releaseIntent(result);
+        } else {
+          const menu = this.pending?.choices ?? this.sessions;
+          intent = await this.voice.interpret(input, menu.map(s => s.title), Boolean(this.pending));
+        }
       } catch (error) {
         if (automatic) this.pending = undefined;
         throw error;
       }
-    } else if (action === 'voice' && this.voice) {
-      this.activity.step = 'voice';
-      const menu = this.pending?.choices ?? this.sessions;
-      intent = await this.voice.interpret(input, menu.map(s => s.title), Boolean(this.pending));
     } else {
       throw new UserError('That action is unavailable in this mode.');
     }
+    // Typed names, numbered buttons and slow voice replies must use the same deadline.
+    if (intent?.kind !== 'cancel') this.checkChoiceExpiry();
     const result = resolveIntent(intent, this);
     this.pending = result.pending;
     if (automatic && this.pending) this.pending.expires = Date.now() + 120_000;
@@ -179,25 +181,20 @@ export class Companion {
     const named = automatic && ['tell', 'switch'].includes(intent.kind) && intent.target.trim().toLowerCase() !== 'tpm';
     if (result.draft) {
       this.draft = result.draft;
-      if (automatic) {
-        this.draft.chat = await this.voiceDestination(this.draft.session, named);
-        this.draft.onRelease = true;
-      } else if (this.connected) {
-        this.activity.step = 'review';
+      if (this.connected) {
         const { session } = this.draft;
-        this.draft.chat = await this.host.review(session);
-        // The SDK can resolve a provisional catalog title on first subscription.
-        const { sessionTitle } = this.draft.chat;
-        if (sessionTitle && sessionTitle !== session.title) {
+        this.draft.review = await this.review(session, { automatic, named });
+        if (automatic) this.draft.onRelease = true;
+        if (this.draft.review.updatedTitle) {
           this.notice = `The host updated the name of "${session.title}". Check the new name before confirming.`;
-          session.title = sessionTitle;
+          session.title = this.draft.review.updatedTitle;
         }
       }
       this.draft.id = randomUUID();
       this.draft.expires = Date.now() + 120_000;
     }
     if (result.current) {
-      if (automatic) await this.voiceDestination(this.sessions.find(s => s.id === result.current), named);
+      if (automatic) await this.review(this.sessions.find(s => s.id === result.current), { automatic, named });
       this.current = result.current;
     }
   }

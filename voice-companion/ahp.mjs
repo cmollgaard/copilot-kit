@@ -1,9 +1,4 @@
-import { execFile } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { connect as openPipe } from 'node:net';
-import { promisify } from 'node:util';
-import { WebSocket } from 'ws';
 import { ActionType, MessageKind, PendingMessageKind, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { AhpClient } from '@microsoft/agent-host-protocol/client';
 import { WebSocketTransport } from '@microsoft/agent-host-protocol/ws';
@@ -16,66 +11,38 @@ const available = status => [idle, running, inputNeeded].some(flag => status ===
 const shortId = resource => hash('sha256', resource).slice(0, 6);
 const unavailable = 'The destination changed or is not writable. Refresh the session list.';
 const unknown = 'Delivery unconfirmed. Check the chat before trying again.';
+const disconnected = 'Host disconnected. Refresh the session list.';
+const incomplete = 'The session list could not be read completely.';
 
 class Unconfirmed extends UserError {}
 
-function loopback(value) {
-  const url = URL.canParse(value) && new URL(value);
-  if (!['ws:', 'wss:'].includes(url.protocol) || !['127.0.0.1', '[::1]'].includes(url.hostname) ||
-      url.username || url.password || url.hash) {
-    throw new UserError('Use a loopback AHP WebSocket URL. Forward an authenticated remote connection first.');
-  }
-  return url;
-}
-
-async function discoverEditors() {
-  try {
-    // The CLI's machine-readable result includes connection tokens. Never print or persist it.
-    const { stdout } = await promisify(execFile)('code-tunnel.exe', ['agent', 'endpoints', '--log', 'off'], {
-      timeout, windowsHide: true,
-    });
-    return JSON.parse(stdout).endpoints;
-  } catch {
-    throw new UserError('Cannot discover local sessions. Check that a current VS Code CLI is on PATH.');
-  }
-}
-
-function editorHosts(entries) {
-  const hosts = new Map();
-  for (const entry of entries) {
-    if (entry?.schemaVersion !== 2 || entry.type !== 'editor' || entry.endpoint?.type !== 'socket' ||
-        !Number.isSafeInteger(entry.pid) || entry.pid < 1 || typeof entry.instanceId !== 'string' || !entry.instanceId ||
-        typeof entry.connectionToken !== 'string' || !entry.connectionToken ||
-        typeof entry.endpoint.path !== 'string' || !/^\\\\\.\\pipe\\vscode-agent-host-[a-z0-9._-]+$/i.test(entry.endpoint.path)) continue;
-    const identity = `editor:${entry.pid}:${entry.instanceId}`;
-    const url = new URL('ws://localhost/');
-    url.searchParams.set('tkn', entry.connectionToken);
-    hosts.set(identity, { identity, label: `VS Code ${shortId(identity)}`, url, pipe: entry.endpoint.path });
-  }
-  if (!hosts.size) throw new UserError('No local VS Code Agent Host found. Open the Agents window and try again.');
-  return [...hosts.values()];
-}
-
-async function list({ client, clientId, label, identity }) {
+async function list({ client, clientId, label }) {
   const sessions = new Map();
   const cursors = new Set();
   let cursor;
   do {
     const page = await client.request('listSessions', { channel: 'ahp-root://', limit: 100, cursor });
+    if (!Array.isArray(page?.items)) throw new UserError(incomplete);
     for (const s of page.items) {
-      // VS Code also lists provider-specific resources that cannot be addressed as AHP sessions.
+      if (typeof s?.resource !== 'string') throw new UserError(incomplete);
       if (!/^ahp-session:\/[^/]/.test(s.resource) || s.status & archived || !s.title?.trim()) continue;
-      const id = hash('sha256', `${identity}\n${s.resource}\n${s.createdAt}`);
+      if (sessions.has(s.resource) || !s.createdAt || !s.provider || !Number.isInteger(s.status)) {
+        throw new UserError(incomplete);
+      }
+      // Keep the display code recognizable, but never use it to rebind a connection.
+      const key = `${s.resource}\n${s.createdAt}`;
+      const id = hash('sha256', `${clientId}\n${key}`);
       const project = s.project?.displayName ?? s.provider;
-      sessions.set(id, {
-        id, title: s.title, detail: `${label} / ${project} / ${id.slice(0, 6)}`,
+      sessions.set(s.resource, {
+        id, title: s.title, detail: `${label} / ${project} / ${shortId(`${label}\n${key}`)}`,
         clientId, resource: s.resource, provider: s.provider, project,
       });
     }
     cursor = page.nextCursor;
-    if (cursors.has(cursor) || cursors.size >= 100) throw new UserError('The session list could not be read completely.');
+    if (cursor === undefined) break;
+    if (typeof cursor !== 'string' || !cursor || cursors.has(cursor) || cursors.size >= 100) throw new UserError(incomplete);
     cursors.add(cursor);
-  } while (cursor);
+  } while (true);
   return [...sessions.values()];
 }
 
@@ -101,7 +68,7 @@ async function destination(client, session) {
   if (!writable(chat)) throw new UserError(unavailable);
   const waiting = (chat.status & inputNeeded) === inputNeeded || Boolean(state.inputNeeded?.some(item => item.chat === channel));
   return {
-    clientId: session.clientId, sessionTitle: state.title, resource: channel,
+    sessionTitle: state.title, resource: channel,
     title: chat.title, label: `${chat.title || 'Default chat'} / ${shortId(channel)}`,
     waiting, queued: waiting || Boolean(chat.status & running),
   };
@@ -121,7 +88,7 @@ async function withChat(client, target, operation) {
   }
 }
 
-async function send(client, session, preview, subscription, text) {
+async function send(client, session, preview, subscription, text, checkConnected) {
   const latest = await destination(client, session);
   if (latest.resource !== preview.resource || latest.title !== preview.title ||
       latest.sessionTitle !== preview.sessionTitle) throw new UserError(unavailable);
@@ -133,6 +100,7 @@ async function send(client, session, preview, subscription, text) {
   const request = queued
     ? { type: ActionType.ChatPendingMessageSet, id, kind: PendingMessageKind.Queued, message }
     : { type: ActionType.ChatTurnStarted, turnId: id, startedAt: new Date().toISOString(), message };
+  checkConnected();
   let timer;
   try {
     const { clientSeq } = client.dispatch(preview.resource, request);
@@ -166,10 +134,18 @@ function hostError(error) {
     new UserError('AHP request failed. Check the Agent Host and session access.');
 }
 
-export function createHosts(endpoints = {}, discover = discoverEditors) {
-  let hosts = Object.entries(endpoints).map(([label, url]) => ({ label, identity: label, url: loopback(url) }));
-  const localEditors = !hosts.length;
+export function createHosts(source) {
   const connections = new Map();
+  const sessions = new WeakMap();
+  const reviews = new WeakMap();
+  let expected = 0;
+  const isDisconnected = () => !expected || connections.size !== expected ||
+    [...connections.values()].some(({ client, socket }) =>
+      client.connectionState.status !== 'connected' || socket.readyState !== socket.OPEN);
+  function checkConnected() {
+    if (isDisconnected()) throw new UserError(disconnected);
+  }
+
   function disconnect({ socket, client }) {
     socket.terminate();
     return client.shutdown();
@@ -177,69 +153,100 @@ export function createHosts(endpoints = {}, discover = discoverEditors) {
   async function close() {
     const active = [...connections.values()];
     connections.clear();
+    expected = 0;
     await Promise.all(active.map(disconnect));
   }
 
-  async function connect({ label, identity, url, pipe }) {
+  async function connect({ label, open }) {
     const clientId = `voice-${randomUUID()}`;
-    const socket = new WebSocket(url, {
-      handshakeTimeout: timeout,
-      createConnection: pipe ? () => openPipe(pipe) : undefined,
-    });
-    await once(socket, 'open');
+    const socket = await open();
     const client = new AhpClient(WebSocketTransport.fromSocket(socket), { requestTimeoutMs: timeout });
-    const connection = { clientId, client, socket, label, identity };
-    connections.set(clientId, connection);
+    connections.set(clientId, { clientId, client, socket, label });
     client.connect();
     const init = await client.initialize({ clientId, protocolVersions: SUPPORTED_PROTOCOL_VERSIONS });
     if (!SUPPORTED_PROTOCOL_VERSIONS.includes(init.protocolVersion)) {
       throw new UserError('That host selected an unsupported AHP version.');
     }
-    return list(connection);
   }
 
-  // Never reconnect between selection, preview and approval, even if a forward is rebound.
-  async function withSession(session, operation) {
-    const connection = connections.get(session.clientId);
-    if (connection?.client.connectionState.status !== 'connected') throw new UserError('Host disconnected. Refresh the list.');
+  async function catalog({ refresh = false } = {}) {
     try {
-      return await operation(connection.client);
+      if (refresh) {
+        await close();
+        const endpoints = await source.discover();
+        expected = endpoints.length;
+        for (const endpoint of endpoints) await connect(endpoint);
+      }
+      checkConnected();
+      const live = (await Promise.all([...connections.values()].map(list))).flat();
+      checkConnected();
+      return live;
     } catch (error) {
-      if (error instanceof Unconfirmed) await disconnect(connection);
+      // A partial catalog could turn an ambiguous recipient into an apparent exact match.
+      await close();
       throw hostError(error);
     }
   }
+
+  async function withSession(summary, operation) {
+    const session = sessions.get(summary);
+    const connection = connections.get(session?.clientId);
+    if (!connection) throw new UserError(unavailable);
+    checkConnected();
+    try {
+      return await operation(connection.client, session);
+    } catch (error) {
+      if (error instanceof Unconfirmed) await close();
+      throw hostError(error);
+    }
+  }
+
   return {
-    close, localEditors,
-    get disconnected() {
-      return connections.size !== hosts.length ||
-        [...connections.values()].some(({ client }) => client.connectionState.status !== 'connected');
-    },
+    label: source.label, loadLabel: source.loadLabel, close,
+    get disconnected() { return isDisconnected(); },
     async list() {
-      await close();
-      try {
-        if (localEditors) hosts = editorHosts(await discover());
-        const sessions = [];
-        for (const host of hosts) sessions.push(...await connect(host));
-        return sessions;
-      } catch (error) {
-        await close();
-        throw hostError(error);
-      }
+      const live = await catalog({ refresh: true });
+      return live.map(session => {
+        const { id, title, detail } = session;
+        const summary = { id, title, detail };
+        sessions.set(summary, session);
+        return summary;
+      });
     },
-    review: (session, { automatic = false, named = false } = {}) => withSession(session, async client => {
+    resolvePin: source.pin && ((list, name) => {
+      const matches = list.filter(s => sessions.get(s).resource === source.pin);
+      if (matches.length !== 1 || matches[0].title !== name) {
+        throw new UserError('The requested local TPM could not be matched. No other session was selected.');
+      }
+      return matches[0];
+    }),
+    review: (summary, { automatic = false, named = false } = {}) => withSession(summary, async (client, session) => {
       if (automatic) {
         // Recheck the live catalog without reconnecting or changing the user's numbered choices.
-        const live = (await Promise.all([...connections.values()].map(list))).flat();
-        if (!live.some(s => s.id === session.id && s.clientId === session.clientId && s.title === session.title) ||
-            (named && findDefault(live, session.title) !== session.id)) throw new UserError(unavailable);
+        const live = await catalog();
+        if (!live.some(s => s.id === session.id && s.title === summary.title) ||
+            (named && findDefault(live, summary.title) !== session.id)) throw new UserError(unavailable);
       }
       const target = await destination(client, session);
-      return withChat(client, target, chat => chat);
+      const chat = await withChat(client, target, chat => chat);
+      checkConnected();
+      if (automatic) {
+        const pinned = session.voiceChat;
+        if (chat.sessionTitle !== summary.title ||
+            (pinned && (pinned.resource !== chat.resource || pinned.title !== chat.title))) throw new UserError(unavailable);
+        session.voiceChat = chat;
+      }
+      const review = { label: chat.label, queued: chat.queued, waiting: chat.waiting };
+      if (chat.sessionTitle !== summary.title) review.updatedTitle = chat.sessionTitle;
+      // Only the original review object can redeem this connection, session and chat.
+      reviews.set(review, { session, chat });
+      return review;
     }),
-    send: (session, preview, text) => withSession(session, client => {
-      if (preview.clientId !== session.clientId) throw new UserError(unavailable);
-      return withChat(client, preview, (chat, subscription) => send(client, session, chat, subscription, text));
+    send: (summary, review, text) => withSession(summary, (client, session) => {
+      const bound = reviews.get(review);
+      if (bound?.session !== session) throw new UserError(unavailable);
+      reviews.delete(review);
+      return withChat(client, bound.chat, (chat, subscription) => send(client, session, chat, subscription, text, checkConnected));
     }),
   };
 }

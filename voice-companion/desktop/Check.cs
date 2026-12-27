@@ -165,7 +165,8 @@ internal sealed class Check : IRecording
             held = false;
             window.Press();
             await Wait(window, "First shortcut shows consent, mic disabled.", () => window.Visible && started == 0,
-                "byId('arm').disabled && !byId('f8').checked && byId('connect').offsetWidth > 0");
+                "byId('arm').disabled && !byId('f8').checked && byId('connect').offsetWidth > 0 && " +
+                "byId('connect').textContent === 'Load fixture sessions' && byId('source').textContent === 'Fixture hosts'");
             var area = Screen.FromControl(window).WorkingArea;
             await window.Browser.ExecuteScriptAsync("byId('viewMode').click()");
             await Wait(window, "Sessions & typing is centered.", () => area.Contains(window.Bounds) &&

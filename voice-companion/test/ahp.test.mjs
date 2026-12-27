@@ -6,18 +6,23 @@ import { chatReducer } from '@microsoft/agent-host-protocol';
 import { WebSocketServer } from 'ws';
 import { createHosts } from '../ahp.mjs';
 import { Companion } from '../companion.mjs';
+import { endpointSource } from '../endpoints.mjs';
 import { serve } from '../server.mjs';
 
 const session = 'ahp-session:/s1';
+const createdAt = '2026-01-01T00:00:00Z';
 const other = { resource: 'ahp-chat:/a', title: 'Other chat', status: 1 };
 const chosen = { resource: 'ahp-chat:/b', title: 'Release', status: 33 };
+const configured = env => createHosts(endpointSource(env, {
+  discover: () => assert.fail('Configured hosts must not invoke editor discovery'),
+}));
 
-async function fixture(t, { pipe, voice } = {}) {
+async function fixture(t, { pipe, voice, port = 0 } = {}) {
   const server = createServer();
   const listener = new WebSocketServer({ server });
-  server.listen(pipe ?? { host: '127.0.0.1', port: 0 });
+  server.listen(pipe ?? { host: '127.0.0.1', port });
   await once(listener, 'listening');
-  t.after(() => { listener.close(); server.close(); });
+  t.after(() => { listener.close(); if (server.listening) server.close(); });
   const state = {
     title: 'Lead', provider: 'example', lifecycle: 'ready', status: 1,
     chats: [other, { ...chosen }], defaultChat: chosen.resource,
@@ -25,15 +30,18 @@ async function fixture(t, { pipe, voice } = {}) {
   const events = [];
   const endpoint = pipe ? undefined : `ws://127.0.0.1:${listener.address().port}`;
   const connectionToken = crypto.randomUUID();
-  const host = pipe ? createHosts({}, async () => [{
+  const editor = {
     schemaVersion: 2, type: 'editor', pid: process.pid, instanceId: 'fixture', connectionToken,
     endpoint: { type: 'socket', path: pipe },
-  }]) : createHosts({ Primary: endpoint });
+  };
+  const host = pipe ? createHosts(endpointSource({}, { discover: () => [editor] }))
+    : configured({ VOICE_AHP_URL: endpoint });
   t.after(() => host.close());
   const app = new Companion({ host, defaultName: 'Lead', voice, desktop: Boolean(voice) });
   const run = (action, input) => app.act(action, { revision: app.revision, ...input });
-  const fixture = { app, state, events, run, endpoint, echo: 'accept', extra: [] };
+  const fixture = { app, state, events, run, endpoint, editor, server, echo: 'accept', extra: [] };
   listener.on('connection', (socket, request) => {
+    fixture.socket = socket;
     if (pipe) assert.ok(new URL(request.url, 'ws://localhost').searchParams.get('tkn') === connectionToken);
     const emit = message => socket.send(JSON.stringify({ jsonrpc: '2.0', ...message }));
     let clientId;
@@ -49,7 +57,7 @@ async function fixture(t, { pipe, voice } = {}) {
       } else if (method === 'listSessions') {
         assert.equal(channel, 'ahp-root://');
         emit({ id, result: params.cursor
-          ? { items: [{ ...state, resource: session, createdAt: '2026-01-01T00:00:00Z' }, ...fixture.extra] }
+          ? { items: [{ ...state, resource: session, createdAt }, ...fixture.extra], nextCursor: fixture.nextCursor }
           : { items: [
             { resource: 'ahp-session:/archived', title: 'Lead', status: 65 },
             { resource: 'provider:/legacy', title: 'Lead', status: 1 },
@@ -79,10 +87,17 @@ async function fixture(t, { pipe, voice } = {}) {
   return fixture;
 }
 
-test('explicit WebSocket addresses must use loopback', () => {
-  for (const url of ['ws://example.org', 'file:///example', 'http://127.0.0.1', 'ws://user@127.0.0.1', 'bad']) {
-    assert.throws(() => createHosts({ Primary: url }), /loopback/);
+test('only trusted loopback endpoints with distinct labels can replace local discovery', () => {
+  for (const url of ['ws://example.org', 'file:///example', 'http://127.0.0.1', 'ws://user@127.0.0.1',
+    'ws://127.0.0.1/#part', 'bad', '']) {
+    assert.throws(() => configured({ VOICE_AHP_URL: url }), /loopback/);
   }
+  const url = 'wss://[::1]:443/host';
+  assert.doesNotThrow(() => configured({ VOICE_AHP_URL_WORK_2: url }));
+  assert.throws(() => configured({ VOICE_AHP_URL: url, VOICE_AHP_URL_PRIMARY: url }), /distinct label/);
+  assert.throws(() => configured({ VOICE_AHP_URL_2: url }), /label/);
+  assert.throws(() => endpointSource({ VOICE_AHP_URL_WORK: url, VOICE_TPM_SESSION: session }, { desktop: true }),
+    /requires local VS Code/);
 });
 
 test('the HTTP preview and confirmation reach only the reviewed Windows pipe chat', {
@@ -114,10 +129,48 @@ test('the HTTP preview and confirmation reach only the reviewed Windows pipe cha
   assert.equal(sent[0].params.action.message.text, 'fixture only');
 });
 
+test('a desktop pin requires the exact local session, title and writable chat, and never follows a new pipe', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const pipe = () => String.raw`\\.\pipe\vscode-agent-host-fixture-${crypto.randomUUID()}`;
+  const a = await fixture(t, { pipe: pipe() });
+  const b = await fixture(t, { pipe: pipe() });
+  let editors = [a.editor];
+  const host = createHosts(endpointSource({ VOICE_TPM_SESSION: session }, {
+    desktop: true, discover: () => editors,
+  }));
+  t.after(() => host.close());
+  const app = new Companion({ desktop: true, host, defaultName: 'Lead' });
+  const load = () => app.act('connect', { revision: app.revision });
+  editors = [a.editor, { ...b.editor, connectionToken: undefined }];
+  await assert.rejects(load(), /Incomplete/);
+  assert.equal(a.events.length, 0);
+  editors = [a.editor, { ...b.editor, instanceId: 'second' }];
+  await assert.rejects(load(), /not be matched/);
+  editors = [a.editor];
+  a.state.title = 'Someone else';
+  await assert.rejects(load(), /not be matched/);
+  a.state.title = 'Lead';
+  a.state.defaultChat = undefined;
+  await assert.rejects(load(), /unambiguous/);
+  a.state.defaultChat = chosen.resource;
+  const loaded = await load();
+  assert.equal(loaded.tpm, loaded.sessions[0].id);
+  assert.equal(loaded.current, loaded.tpm);
+  assert.ok(a.events.some(e => e.method === 'subscribe' && e.params.channel === chosen.resource));
+  editors = [b.editor];
+  const refreshed = await load();
+  assert.equal(refreshed.current, null);
+  assert.equal(refreshed.tpm, null);
+  assert.notEqual(refreshed.sessions[0].id, loaded.current);
+  assert.equal(b.events.filter(e => e.method === 'initialize').length, 2);
+  assert.ok(![...a.events, ...b.events].some(e => e.method === 'dispatchAction'));
+});
+
 test('identical names and URIs on different hosts stay bound to the selected connection', async t => {
   const a = await fixture(t);
   const b = await fixture(t);
-  const host = createHosts({ First: a.endpoint, Second: b.endpoint });
+  const host = configured({ VOICE_AHP_URL_First: a.endpoint, VOICE_AHP_URL_Second: b.endpoint });
   t.after(() => host.close());
   const app = new Companion({ host, defaultName: 'Lead' });
   const { current } = await app.act('connect', { revision: 0 });
@@ -130,6 +183,75 @@ test('identical names and URIs on different hosts stay bound to the selected con
   assert.ok(!a.events.some(e => e.method === 'dispatchAction'));
   assert.equal(b.events.filter(e => e.method === 'dispatchAction').length, 1);
   assert.equal(b.events.filter(e => e.method === 'initialize').length, 1);
+});
+
+test('a replacement on the same loopback port cannot inherit a recipient, armed release or approval', async t => {
+  const voice = { interpret: () => assert.fail('Refresh must require a fresh recipient check') };
+  const a = await fixture(t, { voice });
+  const { app, run } = a;
+  const loaded = await run('connect');
+  assert.equal(loaded.loadLabel, 'Load AHP sessions');
+  assert.match(loaded.sessions[0].detail, /^Primary /);
+  await run('prepare');
+  const { preview } = await run('type', { text: 'Old draft' });
+  const { review } = app.draft;
+  assert.deepEqual(Object.keys(app.sessions[0]).sort(), ['detail', 'id', 'title']);
+  assert.deepEqual(Object.keys(review).sort(), ['label', 'queued', 'waiting']);
+  await assert.rejects(run('connect'), /current preview/);
+  const { port } = a.server.address();
+  const closed = once(a.socket, 'close');
+  a.socket.close();
+  await closed;
+  await new Promise(resolve => a.server.close(resolve));
+  const b = await fixture(t, { port });
+  assert.equal(b.endpoint, a.endpoint);
+  assert.equal(app.view().disconnected, true);
+  await assert.rejects(run('confirm', { id: preview.id }), /disconnected/);
+  assert.equal(app.view().preview.text, 'Old draft');
+  assert.equal(app.view().preview.id, undefined);
+  assert.equal(b.events.length, 0);
+  await run('cancel');
+  const fresh = await run('connect');
+  assert.equal(fresh.current, null);
+  assert.equal(fresh.tpm, null);
+  assert.equal(fresh.sessions[0].detail, loaded.sessions[0].detail);
+  assert.notEqual(fresh.sessions[0].id, loaded.current);
+  await assert.rejects(run('switch', { id: loaded.current }), /unavailable/);
+  await assert.rejects(run('confirm', { id: preview.id }), /expired/);
+  await assert.rejects(app.host.send(app.sessions[0], review, 'Old draft'), /changed/);
+  await run('tpm', { id: fresh.sessions[0].id });
+  await assert.rejects(run('release'), /unavailable/);
+  const next = await run('type', { text: 'Fresh draft' });
+  await run('confirm', { id: next.preview.id });
+  const sent = [...a.events, ...b.events].filter(e => e.method === 'dispatchAction');
+  assert.deepEqual(sent.map(e => e.params.action.message.text), ['Fresh draft']);
+});
+
+test('an incomplete second host invalidates the whole catalog, including during voice review', async t => {
+  const a = await fixture(t);
+  const b = await fixture(t);
+  b.state.title = 'Other';
+  const host = configured({ VOICE_AHP_URL: a.endpoint, VOICE_AHP_URL_OTHER: b.endpoint });
+  t.after(() => host.close());
+  const voice = { interpret: async () => ({ kind: 'message', target: '', text: 'Wait', ending: 'clear' }) };
+  const app = new Companion({ desktop: true, host, voice, defaultName: 'Lead' });
+  const run = action => app.act(action, { revision: app.revision });
+  await run('connect');
+  await run('prepare');
+  b.nextCursor = 'page2';
+  await assert.rejects(run('release'), /completely/);
+  assert.equal(app.view().disconnected, true);
+  assert.equal(app.view().preview.id, undefined);
+  await run('cancel');
+  await assert.rejects(run('connect'), /completely/);
+  assert.deepEqual(app.view().sessions, []);
+  assert.equal(app.view().current, null);
+  assert.equal(app.view().disconnected, true);
+  b.nextCursor = undefined;
+  const refreshed = await run('connect');
+  assert.equal(refreshed.sessions.length, 2);
+  assert.equal(refreshed.current, null);
+  assert.ok(![...a.events, ...b.events].some(e => e.method === 'dispatchAction'));
 });
 
 test('real AHP client follows pagination and dispatches text once to the reviewed default chat', async t => {
@@ -167,7 +289,7 @@ test('voice refuses a newly ambiguous name or a changed default chat, then queue
   const f = await fixture(t, { voice });
   await f.run('connect');
   await f.run('prepare');
-  f.extra = [{ ...f.state, resource: 'ahp-session:/duplicate' }];
+  f.extra = [{ ...f.state, resource: 'ahp-session:/duplicate', createdAt }];
   await assert.rejects(f.run('release'), /changed/);
   assert.equal((await f.run('state')).preview.id, undefined);
   await f.run('cancel');

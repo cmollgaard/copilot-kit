@@ -17,21 +17,15 @@ const shutdownError = 'Shutdown incomplete. Check the local publication and temp
 
 async function configure(live, desktop) {
   if (!live) return new Companion();
-  const [{ createHosts }, { Voice }] = await Promise.all([import('./ahp.mjs'), import('./voice.mjs')]);
-  const endpoints = {};
-  for (const key of Object.keys(process.env)) {
-    const match = /^VOICE_AHP_URL(?:_([A-Z][A-Z0-9_]*))?$/i.exec(key);
-    if (match && process.env[key]) endpoints[match[1] ?? 'Primary'] = process.env[key];
-  }
-  const pinnedTpm = desktop && process.env.VOICE_TPM_SESSION;
-  if (pinnedTpm && Object.keys(endpoints).length) throw new UserError('A pinned local TPM requires local VS Code discovery.');
+  const [{ endpointSource }, { createHosts }, { Voice }] = await Promise.all([
+    import('./endpoints.mjs'), import('./ahp.mjs'), import('./voice.mjs'),
+  ]);
+  const host = createHosts(endpointSource(process.env, { desktop }));
   const app = new Companion({
-    desktop, pinnedTpm,
-    defaultName: process.env.VOICE_TPM,
-    host: createHosts(endpoints),
+    desktop, host, defaultName: process.env.VOICE_TPM,
     voice: new Voice({ port: process.env.VOICE_PUBLISH_PORT, token: process.env.VOICE_PUBLISH_TOKEN }),
   });
-  if (pinnedTpm) {
+  if (host.resolvePin) {
     try {
       await app.act('connect', { revision: 0 });
       console.log('Verified the requested local recipient and chat. Microphone disabled.');

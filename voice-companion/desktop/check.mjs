@@ -43,27 +43,27 @@ voice.client = {
   async deleteSession() {},
   async stop() { return []; },
 };
-let loads = 0;
+let loads = 0, reviewed;
 const service = await serve(new Companion({
   desktop: true, voice,
   host: {
-    localEditors: true, disconnected: false,
+    label: 'Fixture hosts', loadLabel: 'Load fixture sessions', disconnected: false,
     async list() {
       loads++;
       return ['TPM', 'Design', 'Build Windows', 'Build Web'].map(title =>
-        ({ id: title, title, clientId: 'local', detail: 'Fixture only' }));
+        ({ id: title, title, detail: 'Fixture only' }));
     },
     async review(session) {
-      return {
-        clientId: session.clientId, sessionTitle: session.title, resource: `fixture:${session.id}`,
-        label: 'Fixture chat', queued: session.title === 'Build Web',
-      };
+      const review = { label: 'Fixture chat', queued: session.title === 'Build Web' };
+      reviewed = { session, review };
+      return review;
     },
-    async send(session, chat, text) {
-      assert.equal(chat.resource, `fixture:${session.id}`);
+    async send(session, review, text) {
+      assert.equal(review, reviewed.review);
+      assert.equal(session, reviewed.session);
       deliveries.push([session.title, text]);
       if (text === 'Only once') throw new UserError('Delivery unconfirmed. Check the chat.');
-      return chat.queued ? 'queued' : 'started';
+      return review.queued ? 'queued' : 'started';
     },
     async close() {},
   },
