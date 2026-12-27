@@ -15,26 +15,36 @@ const assets = new Map([
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 const shutdownError = 'Shutdown incomplete. Check the local publication and temporary kit-voice profile before sharing this machine.';
 
-async function configure(live, desktop) {
-  if (!live) return new Companion();
-  const [{ endpointSource }, { createHosts }, { Voice }] = await Promise.all([
+async function launch(live, desktop) {
+  if (!live) return serve(new Companion());
+  const [{ endpointSource }, { createHosts }, { Voice }, { Outbox }, { startWorker }] = await Promise.all([
     import('./endpoints.mjs'), import('./ahp.mjs'), import('./voice.mjs'),
+    import('./outbox/store.mjs'), import('./outbox/worker.mjs'),
   ]);
-  const host = createHosts(endpointSource(process.env, { desktop }));
+  const source = endpointSource(process.env, { desktop });
+  const outbox = new Outbox();
+  const host = createHosts(source, outbox);
   const app = new Companion({
     desktop, host, defaultName: process.env.VOICE_TPM,
     voice: new Voice({ port: process.env.VOICE_PUBLISH_PORT, token: process.env.VOICE_PUBLISH_TOKEN }),
   });
-  if (host.resolvePin) {
-    try {
-      await app.act('connect', { revision: 0 });
-      console.log('Verified the requested local recipient and chat. Microphone disabled.');
-    } catch (error) {
-      await app.host.close();
-      throw error;
+  try {
+    if (host.resolvePin) {
+      try {
+        await app.act('connect', { revision: 0 });
+        console.log('Verified the requested local recipient and chat. Microphone disabled.');
+      } catch (error) {
+        await host.close();
+        if (!(error instanceof UserError)) throw error;
+        app.notice = `${error.message} No recipient selected. You can still check Outbox.`;
+      }
     }
+    return await serve(app, { outbox, start: () => startWorker(outbox, source) });
+  } catch (error) {
+    outbox.close();
+    await host.close();
+    throw error;
   }
-  return app;
 }
 
 async function body(req) {
@@ -57,10 +67,19 @@ async function body(req) {
   throw new UserError('Invalid request.');
 }
 
-export async function serve(app) {
+export async function serve(app, { outbox, start } = {}) {
   const capture = app.voice ? '(self)' : '()';
-  let stopping;
-  const dispose = () => stopping ??= Promise.all([app.host?.close(), app.voice?.close()]);
+  let worker, stopping;
+  const dispose = () => stopping ??= Promise.all([app.host?.close(), app.voice?.close(),
+    Promise.resolve(worker?.stop()).finally(() => outbox?.close())]);
+  function deliveries() {
+    if (!outbox) return;
+    try {
+      return { items: outbox.list(), notice: worker?.notice };
+    } catch {
+      return { notice: 'Outbox unavailable. Check local storage before sending again.' };
+    }
+  }
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -89,7 +108,15 @@ export async function serve(app) {
       if (input.action === 'health') {
         return res.end(JSON.stringify({
           disconnected: app.host?.disconnected, published: app.voice?.published, activity: app.activity,
+          outbox: deliveries(),
         }));
+      }
+      if (input.action === 'outboxText' && outbox) {
+        return res.end(JSON.stringify({ text: outbox.read(input.id).text }));
+      }
+      if (input.action === 'cancelDelivery' && outbox) {
+        outbox.cancel(input.id, input.state);
+        return res.end(JSON.stringify({ state: app.view(), outbox: deliveries() }));
       }
       if (input.action === 'stop') {
         if (app.busy || app.draft || app.pending || app.revision !== input.revision) {
@@ -105,17 +132,18 @@ export async function serve(app) {
         return res.end(JSON.stringify({ stopped: true }));
       }
       const state = await app.act(input.action, input);
-      res.end(JSON.stringify({ state }));
+      res.end(JSON.stringify({ state, outbox: deliveries() }));
     } catch (error) {
       const known = error instanceof UserError;
       res.writeHead(known ? 400 : 500).end(JSON.stringify({
         error: known ? error.message : 'Companion request failed. Check the destination before trying again.',
-        state: app.view(),
+        state: app.view(), outbox: deliveries(),
       }));
     }
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
+  worker = start?.();
   const address = `127.0.0.1:${server.address().port}`;
   const origin = `http://${address}`;
   return {
@@ -146,7 +174,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     const overlay = process.argv.includes('--overlay');
     const live = overlay || process.argv.includes('--live');
-    const service = await serve(await configure(live, overlay));
+    const service = await launch(live, overlay);
     if (overlay) {
       try {
         const { runDesktop } = await import('./desktop/launch.mjs');

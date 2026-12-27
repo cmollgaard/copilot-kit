@@ -216,6 +216,15 @@ internal sealed class Check : IRecording
                 "byId('confirm').hidden && !byId('discard').disabled && byId('delivery').textContent.includes('unconfirmed') && byId('message').textContent === 'Only once'");
             await window.Browser.ExecuteScriptAsync("byId('discard').click()");
             await Wait(window, "Dismissed and ready.", () => !window.Visible && window.CanRecord, "true");
+            await Say(window, "Hold locally.", "byId('notice').textContent.includes('Waiting locally') && " +
+                "byId('mode').textContent.includes('offline') && !byId('text').disabled && byId('review').hidden", true);
+            await window.Browser.ExecuteScriptAsync("byId('viewMode').click(); byId('outbox').open = true; byId('deliveries').querySelector('button').click()");
+            await Wait(window, "Offline text available for review.", () => window.CanRecord,
+                "byId('deliveries').querySelector('.payload').textContent === 'Hold locally'");
+            await window.Browser.ExecuteScriptAsync("byId('deliveries').querySelector('button:last-child').click()");
+            await Wait(window, "Cancelled waiting message.", () => window.CanRecord,
+                "!byId('deliveries').children.length && byId('notice').textContent.includes('Removed')");
+            await window.Browser.ExecuteScriptAsync("byId('viewMode').click()");
             await Hold(window, true);
         }
         catch (Exception e)

@@ -9,6 +9,7 @@ const timeout = 10_000;
 const idle = 1, running = 8, inputNeeded = 24, read = 32, archived = 64;
 const available = status => [idle, running, inputNeeded].some(flag => status === flag || status === (flag | read));
 const shortId = resource => hash('sha256', resource).slice(0, 6);
+const digest = (...values) => hash('sha256', JSON.stringify(values));
 const unavailable = 'The destination changed or is not writable. Refresh the session list.';
 const unknown = 'Delivery unconfirmed. Check the chat before trying again.';
 const disconnected = 'Host disconnected. Refresh the session list.';
@@ -16,7 +17,7 @@ const incomplete = 'The session list could not be read completely.';
 
 class Unconfirmed extends UserError {}
 
-async function list({ client, clientId, label }) {
+async function list({ client, clientId, label, peer }) {
   const sessions = new Map();
   const cursors = new Set();
   let cursor;
@@ -26,16 +27,19 @@ async function list({ client, clientId, label }) {
     for (const s of page.items) {
       if (typeof s?.resource !== 'string') throw new UserError(incomplete);
       if (!/^ahp-session:\/[^/]/.test(s.resource) || s.status & archived || !s.title?.trim()) continue;
-      if (sessions.has(s.resource) || !s.createdAt || !s.provider || !Number.isInteger(s.status)) {
+      if (sessions.has(s.resource) || typeof s.createdAt !== 'string' || !s.createdAt.trim() ||
+          typeof s.provider !== 'string' || !s.provider.trim() || !Number.isInteger(s.status)) {
         throw new UserError(incomplete);
       }
       // Keep the display code recognizable, but never use it to rebind a connection.
       const key = `${s.resource}\n${s.createdAt}`;
       const id = hash('sha256', `${clientId}\n${key}`);
+      const code = shortId(`${label}\n${key}`);
       const project = s.project?.displayName ?? s.provider;
       sessions.set(s.resource, {
-        id, title: s.title, detail: `${label} / ${project} / ${shortId(`${label}\n${key}`)}`,
-        clientId, resource: s.resource, provider: s.provider, project,
+        id, title: s.title, detail: `${label} / ${project} / ${code}`,
+        clientId, resource: s.resource, provider: s.provider, project, projectUri: s.project?.uri,
+        code, peer, key: digest(s.resource, s.createdAt, s.provider, project, s.project?.uri),
       });
     }
     cursor = page.nextCursor;
@@ -44,6 +48,14 @@ async function list({ client, clientId, label }) {
     cursors.add(cursor);
   } while (true);
   return [...sessions.values()];
+}
+
+function binding(session, chat, named) {
+  return {
+    peer: session.peer, session: digest(session.resource), code: session.code, queued: chat.queued, named,
+    destination: digest(session.peer, session.resource, chat.resource),
+    check: digest(session.key, chat.sessionTitle, chat.title, chat.provider),
+  };
 }
 
 function writable(chat) {
@@ -56,19 +68,21 @@ async function destination(client, session) {
   const state = snapshot?.state;
   if (snapshot?.resource !== session.resource || state?.lifecycle !== 'ready' || !available(state.status) ||
       !state.title?.trim() || state.provider !== session.provider ||
-      (state.project?.displayName ?? state.provider) !== session.project) {
+      (state.project?.displayName ?? state.provider) !== session.project || state.project?.uri !== session.projectUri) {
     throw new UserError(unavailable);
   }
   const { chats, defaultChat } = state;
+  if (!Array.isArray(chats)) throw new UserError(unavailable);
   const channel = defaultChat ?? (chats.length === 1 ? chats[0].resource : undefined);
-  const chat = chats.find(item => item.resource === channel);
-  if (!chat || !/^ahp-chat:\/[^/]/.test(channel)) {
+  const matches = chats.filter(item => item.resource === channel);
+  if (matches.length !== 1 || !/^ahp-chat:\/[^/]/.test(channel)) {
     throw new UserError('No unambiguous existing chat. Select a default chat on the host first.');
   }
+  const [chat] = matches;
   if (!writable(chat)) throw new UserError(unavailable);
   const waiting = (chat.status & inputNeeded) === inputNeeded || Boolean(state.inputNeeded?.some(item => item.chat === channel));
   return {
-    sessionTitle: state.title, resource: channel,
+    sessionTitle: state.title, resource: channel, provider: chat.provider,
     title: chat.title, label: `${chat.title || 'Default chat'} / ${shortId(channel)}`,
     waiting, queued: waiting || Boolean(chat.status & running),
   };
@@ -79,7 +93,7 @@ async function withChat(client, target, operation) {
   try {
     const chat = snapshot?.state;
     if (snapshot?.resource !== target.resource || !writable(chat) || chat.resource !== target.resource ||
-        chat.title !== target.title) throw new UserError(unavailable);
+        chat.title !== target.title || chat.provider !== target.provider) throw new UserError(unavailable);
     const waiting = target.waiting || (chat.status & inputNeeded) === inputNeeded;
     const queued = target.queued || waiting || Boolean((chat.status & running) || chat.activeTurn || chat.queuedMessages?.length);
     return await operation({ ...target, queued, waiting }, subscription);
@@ -88,19 +102,13 @@ async function withChat(client, target, operation) {
   }
 }
 
-async function send(client, session, preview, subscription, text, checkConnected) {
-  const latest = await destination(client, session);
-  if (latest.resource !== preview.resource || latest.title !== preview.title ||
-      latest.sessionTitle !== preview.sessionTitle) throw new UserError(unavailable);
-
-  const queued = preview.queued || latest.queued;
-  const id = randomUUID();
+async function dispatch(client, session, preview, subscription, text, id) {
+  const { queued } = preview;
   const message = { text, origin: { kind: MessageKind.User } };
   // A fresh pending ID appends a follow-up without steering or replacing existing work.
   const request = queued
     ? { type: ActionType.ChatPendingMessageSet, id, kind: PendingMessageKind.Queued, message }
     : { type: ActionType.ChatTurnStarted, turnId: id, startedAt: new Date().toISOString(), message };
-  checkConnected();
   let timer;
   try {
     const { clientSeq } = client.dispatch(preview.resource, request);
@@ -134,9 +142,9 @@ function hostError(error) {
     new UserError('AHP request failed. Check the Agent Host and session access.');
 }
 
-export function createHosts(source) {
+export function createHosts(source, outbox) {
   const connections = new Map();
-  const sessions = new WeakMap();
+  const sessions = new Map();
   const reviews = new WeakMap();
   let expected = 0;
   const isDisconnected = () => !expected || connections.size !== expected ||
@@ -159,9 +167,9 @@ export function createHosts(source) {
 
   async function connect({ label, open }) {
     const clientId = `voice-${randomUUID()}`;
-    const socket = await open();
+    const { socket, peer } = await open();
     const client = new AhpClient(WebSocketTransport.fromSocket(socket), { requestTimeoutMs: timeout });
-    connections.set(clientId, { clientId, client, socket, label });
+    connections.set(clientId, { clientId, client, socket, label, peer });
     client.connect();
     const init = await client.initialize({ clientId, protocolVersions: SUPPORTED_PROTOCOL_VERSIONS });
     if (!SUPPORTED_PROTOCOL_VERSIONS.includes(init.protocolVersion)) {
@@ -201,10 +209,83 @@ export function createHosts(source) {
     }
   }
 
+  async function checkSession(session, title, named) {
+    const live = await catalog();
+    if (!live.some(s => s.id === session.id && s.key === session.key && s.title === title) ||
+        (named && findDefault(live, title) !== session.id)) throw new UserError(unavailable);
+  }
+
+  async function review(summary, { automatic = false, named = false } = {}) {
+    const session = sessions.get(summary);
+    if (!session) throw new UserError(unavailable);
+    let chat;
+    if (outbox && isDisconnected()) {
+      // Offline review is limited to a chat checked on this exact selection, never a title lookup.
+      chat = session.verified;
+      if (!chat || chat.sessionTitle !== summary.title) throw new UserError(disconnected);
+    } else {
+      chat = await withSession(summary, async client => {
+        if (automatic) await checkSession(session, summary.title, named);
+        return withChat(client, await destination(client, session), chat => chat);
+      });
+      checkConnected();
+    }
+    if (automatic) {
+      const pinned = session.voiceChat;
+      if (chat.sessionTitle !== summary.title ||
+          (pinned && (pinned.resource !== chat.resource || pinned.title !== chat.title ||
+            pinned.provider !== chat.provider))) throw new UserError(unavailable);
+      session.voiceChat = chat;
+    }
+    session.verified = chat;
+    const result = { label: chat.label, queued: chat.queued, waiting: chat.waiting };
+    if (chat.sessionTitle !== summary.title) result.updatedTitle = chat.sessionTitle;
+    if (outbox) result.offline = session.peer ? 'waiting' : 'review';
+    reviews.set(result, { session, chat, named });
+    return result;
+  }
+
+  async function deliver(summary, chat, text, item, signal) {
+    if (item && isDisconnected()) {
+      if (item.state === 'checking') outbox.hold(item.id);
+      return outbox.status(item.id);
+    }
+    try {
+      return await withSession(summary, async (client, session) => {
+        if (item) await checkSession(session, chat.sessionTitle, item.named);
+        return withChat(client, chat, async (current, subscription) => {
+          const latest = await destination(client, session);
+          if (latest.resource !== chat.resource || latest.title !== chat.title ||
+              latest.provider !== chat.provider || latest.sessionTitle !== chat.sessionTitle) throw new UserError(unavailable);
+          current.queued ||= latest.queued;
+          checkConnected();
+          if (signal?.aborted) return;
+          const write = id => dispatch(client, session, current, subscription, text, id);
+          return item ? outbox.dispatch(item, write) : write(randomUUID());
+        });
+      });
+    } catch (error) {
+      if (item) {
+        let status = outbox.status(item.id);
+        if (status === 'checking' || (status === 'waiting' && !isDisconnected())) {
+          outbox.hold(item.id);
+          status = outbox.status(item.id);
+        }
+        if (status === 'review' && !isDisconnected()) {
+          throw new UserError('Could not verify the recipient. Check the saved message in Outbox.');
+        }
+        if (status !== 'uncertain') return status;
+      }
+      throw error;
+    }
+  }
+
   return {
     label: source.label, loadLabel: source.loadLabel, close,
     get disconnected() { return isDisconnected(); },
+    canWait: outbox && (summary => Boolean(sessions.get(summary)?.verified)),
     async list() {
+      sessions.clear();
       const live = await catalog({ refresh: true });
       return live.map(session => {
         const { id, title, detail } = session;
@@ -220,33 +301,27 @@ export function createHosts(source) {
       }
       return matches[0];
     }),
-    review: (summary, { automatic = false, named = false } = {}) => withSession(summary, async (client, session) => {
-      if (automatic) {
-        // Recheck the live catalog without reconnecting or changing the user's numbered choices.
-        const live = await catalog();
-        if (!live.some(s => s.id === session.id && s.title === summary.title) ||
-            (named && findDefault(live, summary.title) !== session.id)) throw new UserError(unavailable);
-      }
-      const target = await destination(client, session);
-      const chat = await withChat(client, target, chat => chat);
-      checkConnected();
-      if (automatic) {
-        const pinned = session.voiceChat;
-        if (chat.sessionTitle !== summary.title ||
-            (pinned && (pinned.resource !== chat.resource || pinned.title !== chat.title))) throw new UserError(unavailable);
-        session.voiceChat = chat;
-      }
-      const review = { label: chat.label, queued: chat.queued, waiting: chat.waiting };
-      if (chat.sessionTitle !== summary.title) review.updatedTitle = chat.sessionTitle;
-      // Only the original review object can redeem this connection, session and chat.
-      reviews.set(review, { session, chat });
-      return review;
-    }),
-    send: (summary, review, text) => withSession(summary, (client, session) => {
-      const bound = reviews.get(review);
-      if (bound?.session !== session) throw new UserError(unavailable);
-      reviews.delete(review);
-      return withChat(client, bound.chat, (chat, subscription) => send(client, session, chat, subscription, text, checkConnected));
-    }),
+    review,
+    async send(summary, reference, text) {
+      const bound = reviews.get(reference);
+      if (!bound || bound.session !== sessions.get(summary)) throw new UserError(unavailable);
+      reviews.delete(reference);
+      const item = outbox?.approve(binding(bound.session, bound.chat, bound.named), text, !isDisconnected());
+      return deliver(summary, bound.chat, text, item && { ...item, named: bound.named });
+    },
+    async resume({ id, target, text }, signal) {
+      const peers = [...connections.values()].filter(c => c.peer === target.peer);
+      const candidates = [...sessions].filter(([, s]) => digest(s.resource) === target.session);
+      const matches = candidates.filter(([, s]) => s.peer === target.peer);
+      if (!target.peer || peers.length > 1 || (!peers.length && candidates.length)) return outbox.hold(id);
+      // A different host can be online while this one is missing, or a session may not yet be published.
+      if (!matches.length) return;
+      if (matches.length !== 1) return outbox.hold(id);
+      const [[summary, session]] = matches;
+      const chat = await withSession(summary, client => destination(client, session));
+      const live = binding(session, chat);
+      if (live.destination !== target.destination || live.check !== target.check) return outbox.hold(id);
+      return deliver(summary, { ...chat, queued: chat.queued || target.queued }, text, { id, named: target.named }, signal);
+    },
   };
 }

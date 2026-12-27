@@ -35,7 +35,7 @@ Astra can mishear a cancellation. Type a message or use the browser if you need 
 "Tell Design" sends once. "Switch to Design" changes the recipient until you switch again or say "Back to TPM".
 If several sessions match, hold again and say the number or "discard".
 After two minutes, the voice menu expires even if you type a name or click a number. Cancel or repeat the whole command.
-The overlay briefly shows host acceptance or queueing, then hides.
+The overlay briefly shows host acceptance, queueing or [local delivery status](#manage-the-local-outbox), then hides.
 If the ending is unclear or the destination changes, the companion does not send automatically.
 
 Right-click the **Voice companion** icon in the notification area or its overflow menu.
@@ -70,6 +70,7 @@ From the repository root, run:
 ```
 
 You can also double-click `start.cmd`. The trial needs no npm install, account, microphone or host.
+It never opens the live outbox or starts a delivery worker.
 
 1. Type `Tell Design: review the layout`. Simulate delivery. TPM stays selected.
 2. Type `Switch to Build Web`. Ordinary messages now go to Build Web for preview.
@@ -107,17 +108,57 @@ For typed messages, run `.\voice-companion\start.cmd --live`. You can preview an
 Only named, non-archived AHP sessions appear. A Project or TPM must be visible to the selected host.
 The companion uses the existing default chat or a sole chat. It rejects ambiguous, changed and read-only destinations.
 
-If any host disconnects or returns an incomplete list, the companion stops routing to all hosts.
-Copy any draft and dismiss it, or cancel a pending choice. Select **Refresh sessions** to reconnect.
+If a host disconnects, you can still type or use enabled push-to-talk for a previously checked chat.
+Voice still needs Astra. The companion never sends through a partial session list.
+Finish or cancel your preview or choice before selecting **Refresh sessions** to reconnect.
 Refresh clears the current recipient and default TPM. A familiar title or session code does not prove the host is the same.
-Choose your recipient again and re-enable desktop voice if needed. Refresh never sends a message.
+Choose your recipient again and re-enable desktop voice if needed. Refresh does not approve or redirect pending messages.
 
 If the chat is busy at preview or confirmation, the companion appends a follow-up behind existing work.
 It never steers the current turn, answers questions or approves tools. A queued turn can start immediately if the chat becomes idle.
 If the host rejects the queue, the companion keeps your draft and never tries a direct send.
 Host confirmation means the host accepted the turn or queued the message, not that the agent replied.
 If the companion loses a response, select **Check status**. This does not repeat the request.
-If delivery is uncertain, check the destination first. Copy the retained draft before dismissing it. Nothing retries automatically.
+If delivery is uncertain, check the destination first. The companion never retries a possible dispatch.
+
+## Manage the local outbox
+
+Each live launch starts a worker, even with the microphone off. It checks for approved messages at startup and every 15 seconds.
+Typing and browser recordings require confirmation. An opted-in desktop release approves the interpreted text.
+Messages have no expiry. Restarting the companion resumes delivery, not microphone access or a previous recipient selection.
+
+Open **Outbox** in the live browser or in **Sessions & typing**. Match the session code and use **Show text** to inspect pending messages.
+
+| Status | What to do |
+|---|---|
+| Waiting locally | Wait for the verified chat or select **Cancel delivery**. Earlier pending messages to that chat go first. |
+| Checking original chat | The original connection is still open. You can cancel before dispatch. |
+| Checking host confirmation | Do not resend. The worker has claimed the message and cancellation is no longer safe. |
+| Host accepted or Host queued | The host acknowledged the turn or follow-up. This does not mean the agent finished. |
+| Needs review | No automatic delivery. Copy the text, cancel the item, select the correct chat and review a new message. |
+| Unconfirmed | A send may have reached the host. Check the original chat before choosing **Dismiss after checking**. |
+
+The worker opens its own connections. It checks the host, session and writable default chat without changing your selection.
+For a local VS Code pipe, automatic delivery requires the same Windows process and editor instance. An editor restart can require review.
+Plain WebSockets and forwarded connections cannot prove the returning host's identity. Offline approvals for these hosts require review.
+
+Set `VOICE_AHP_DIRECT_TLS=1` only for one direct `wss:` host with its own dedicated, trusted certificate.
+Use a loopback root URL with no query except an optional `tkn`. Never enable this for a proxy, tunnel or shared certificate.
+Node must trust the certificate for the loopback IP. The same certificate can identify a restarted host, even on another port.
+If the certificate or destination changes, check **Outbox** before sending again.
+
+After the first live installation, run the worker without the browser or overlay from the repository root.
+Use the same Windows account and host configuration:
+
+```powershell
+node .\voice-companion\outbox\worker.mjs
+```
+
+Press **Ctrl+C** to stop that worker. Nothing installs a service. When all workers stop, pending messages wait for the next live launch.
+
+Windows protects approved text and the recipient binding with current-user DPAPI in `%LOCALAPPDATA%\copilot-kit\voice-companion\outbox.sqlite`.
+SQLite also stores message IDs, order, status, session codes and destination hashes. There is no plaintext fallback.
+The outbox never saves audio, images, connection tokens or raw host events. Confirmation clears the payload and keeps the last 20 receipts.
 
 ## Publish a separate local session
 
@@ -134,6 +175,6 @@ From `voice-companion`, run `npm.cmd test` for the local SDK and AHP fixtures.
 If dependencies are missing, run `npm.cmd ci --ignore-scripts` while the overlay is closed.
 
 Run `npm.cmd run test:overlay -- --isolated` to check the overlay alongside an existing instance.
-It uses locally synthesized speech, scripted model replies and fake chats to check release, discard, clarification and recovery.
+It uses locally synthesized speech, scripted model replies and fake chats to check release, discard, clarification, recovery and offline cancellation.
 With the overlay closed and F8 available, omit `-- --isolated` to test shortcut registration and release too.
 Neither check uses a microphone, captures a window or calls a paid model.

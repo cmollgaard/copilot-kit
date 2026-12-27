@@ -63,6 +63,11 @@ aside p { margin-top: 6px; }
 #count { padding: 2px 9px; }
 #connect { margin-bottom: 14px; width: 100%; }
 #publish { margin-top: 12px; width: 100%; }
+#deliveries { max-height: 330px; overflow: auto; }
+#deliveries section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+#deliveries button { margin: 6px 5px 0 0; }
+#deliveries .error { color: var(--alert); }
+#deliveries .payload { white-space: pre-wrap; user-select: text; }
 #recover { flex: none; margin-right: 10px; }
 #sessions { margin: 15px -8px 18px; padding-bottom: 8px; max-height: 340px; overflow-y: auto; }
 #sessions, #choices { display: grid; gap: 5px; }

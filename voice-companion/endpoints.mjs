@@ -4,20 +4,42 @@ import { once } from 'node:events';
 import { connect as openPipe } from 'node:net';
 import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
+import { pipeOwner } from './outbox/windows.mjs';
 import { UserError } from './routing.mjs';
 
 const timeout = 10_000;
 
-function endpoint(label, url, pipe) {
+function endpoint(label, url, { editor, directTLS } = {}) {
   return {
     label,
     async open() {
+      let peer = null;
       const socket = new WebSocket(url, {
         handshakeTimeout: timeout,
-        createConnection: pipe ? () => openPipe(pipe) : undefined,
+        rejectUnauthorized: true,
+        createConnection: editor ? () => openPipe(editor.endpoint.path) : undefined,
+        finishRequest: editor ? request => request.once('socket', stream => {
+          const identify = async () => {
+            try {
+              const owner = await pipeOwner(stream);
+              peer = hash('sha256', JSON.stringify(['pipe', owner, editor.instanceId, editor.endpoint.path]));
+              request.end();
+            } catch (error) {
+              request.destroy(error);
+            }
+          };
+          if (stream.connecting) stream.once('connect', identify);
+          else identify();
+        }) : undefined,
+      });
+      // A forwarding service's certificate would identify the proxy, not the AHP host.
+      if (directTLS) socket.once('upgrade', response => {
+        const tls = response.socket;
+        const certificate = tls.authorized && tls.getPeerCertificate()?.raw;
+        if (certificate) peer = hash('sha256', certificate);
       });
       await once(socket, 'open');
-      return socket;
+      return { socket, peer };
     },
   };
 }
@@ -60,7 +82,7 @@ function editorEndpoints(entries) {
     if (hosts.has(identity)) throw new UserError('Duplicate VS Code host. Refresh sessions.');
     const url = new URL('ws://localhost/');
     url.searchParams.set('tkn', entry.connectionToken);
-    hosts.set(identity, endpoint(`VS Code ${hash('sha256', identity).slice(0, 6)}`, url, entry.endpoint.path));
+    hosts.set(identity, endpoint(`VS Code ${hash('sha256', identity).slice(0, 6)}`, url, { editor: entry }));
   }
   if (!hosts.size) throw new UserError('No local VS Code Agent Host found. Open the Agents window and try again.');
   return [...hosts.values()];
@@ -68,6 +90,7 @@ function editorEndpoints(entries) {
 
 export function endpointSource(env, { desktop = false, discover = discoverEditors } = {}) {
   const pin = desktop && env.VOICE_TPM_SESSION;
+  const directTLS = env.VOICE_AHP_DIRECT_TLS === '1';
   const configured = new Map();
   for (const key of Object.keys(env)) {
     if (!/^VOICE_AHP_URL(?:_|$)/i.test(key)) continue;
@@ -75,7 +98,12 @@ export function endpointSource(env, { desktop = false, discover = discoverEditor
     if (!match) throw new UserError('Use VOICE_AHP_URL or VOICE_AHP_URL_NAME with a label starting with a letter.');
     const label = match[1] ?? 'Primary';
     if (configured.has(label.toLowerCase())) throw new UserError('Use a distinct label for each AHP endpoint.');
-    configured.set(label.toLowerCase(), endpoint(label, loopback(env[key])));
+    const url = loopback(env[key]);
+    if (directTLS && (url.protocol !== 'wss:' || url.pathname !== '/' || configured.size ||
+        [...url.searchParams.keys()].some(key => key !== 'tkn'))) {
+      throw new UserError('Direct TLS requires one dedicated AHP host at a loopback wss: root URL.');
+    }
+    configured.set(label.toLowerCase(), endpoint(label, url, { directTLS }));
   }
   if (configured.size) {
     if (pin) throw new UserError('A pinned local TPM requires local VS Code discovery.');
@@ -84,6 +112,7 @@ export function endpointSource(env, { desktop = false, discover = discoverEditor
       discover: () => [...configured.values()],
     };
   }
+  if (directTLS) throw new UserError('Set a dedicated VOICE_AHP_URL before enabling direct TLS.');
   return {
     label: 'Local VS Code Agent Host', loadLabel: 'Load VS Code sessions', pin,
     discover: async () => editorEndpoints(await discover()),

@@ -1,24 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as secureServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import tls from 'node:tls';
 import { chatReducer } from '@microsoft/agent-host-protocol';
 import { WebSocketServer } from 'ws';
 import { createHosts } from '../ahp.mjs';
 import { Companion } from '../companion.mjs';
 import { endpointSource } from '../endpoints.mjs';
+import { Outbox } from '../outbox/store.mjs';
+import { deliverPending, startWorker } from '../outbox/worker.mjs';
 import { serve } from '../server.mjs';
 
 const session = 'ahp-session:/s1';
 const createdAt = '2026-01-01T00:00:00Z';
 const other = { resource: 'ahp-chat:/a', title: 'Other chat', status: 1 };
 const chosen = { resource: 'ahp-chat:/b', title: 'Release', status: 33 };
-const configured = env => createHosts(endpointSource(env, {
+const standalone = env => endpointSource(env, {
   discover: () => assert.fail('Configured hosts must not invoke editor discovery'),
-}));
+});
+const configured = env => createHosts(standalone(env));
+const windows = { skip: process.platform !== 'win32' };
+const pipeName = () => String.raw`\\.\pipe\vscode-agent-host-fixture-${crypto.randomUUID()}`;
 
-async function fixture(t, { pipe, voice, port = 0 } = {}) {
-  const server = createServer();
+async function fixture(t, { pipe, voice, port = 0, outbox, pfx } = {}) {
+  const server = pfx ? secureServer({ pfx }) : createServer();
   const listener = new WebSocketServer({ server });
   server.listen(pipe ?? { host: '127.0.0.1', port });
   await once(listener, 'listening');
@@ -28,18 +40,19 @@ async function fixture(t, { pipe, voice, port = 0 } = {}) {
     chats: [other, { ...chosen }], defaultChat: chosen.resource,
   };
   const events = [];
-  const endpoint = pipe ? undefined : `ws://127.0.0.1:${listener.address().port}`;
+  const endpoint = pipe ? undefined : `${pfx ? 'wss' : 'ws'}://127.0.0.1:${listener.address().port}`;
   const connectionToken = crypto.randomUUID();
   const editor = {
     schemaVersion: 2, type: 'editor', pid: process.pid, instanceId: 'fixture', connectionToken,
     endpoint: { type: 'socket', path: pipe },
   };
-  const host = pipe ? createHosts(endpointSource({}, { discover: () => [editor] }))
-    : configured({ VOICE_AHP_URL: endpoint });
+  const source = pipe ? endpointSource({}, { discover: () => [editor] })
+    : standalone({ VOICE_AHP_URL: endpoint, VOICE_AHP_DIRECT_TLS: pfx ? '1' : '0' });
+  const host = createHosts(source, outbox);
   t.after(() => host.close());
   const app = new Companion({ host, defaultName: 'Lead', voice, desktop: Boolean(voice) });
   const run = (action, input) => app.act(action, { revision: app.revision, ...input });
-  const fixture = { app, state, events, run, endpoint, editor, server, echo: 'accept', extra: [] };
+  const fixture = { app, state, events, run, endpoint, editor, server, listener, source, createdAt, echo: 'accept', extra: [] };
   listener.on('connection', (socket, request) => {
     fixture.socket = socket;
     if (pipe) assert.ok(new URL(request.url, 'ws://localhost').searchParams.get('tkn') === connectionToken);
@@ -49,6 +62,7 @@ async function fixture(t, { pipe, voice, port = 0 } = {}) {
       const { id, method, params } = JSON.parse(data);
       events.push({ method, params });
       const { channel } = params;
+      if (method === fixture.disconnectOn) return socket.close();
       if (method === 'initialize') {
         clientId = params.clientId;
         assert.equal(channel, 'ahp-root://');
@@ -57,7 +71,8 @@ async function fixture(t, { pipe, voice, port = 0 } = {}) {
       } else if (method === 'listSessions') {
         assert.equal(channel, 'ahp-root://');
         emit({ id, result: params.cursor
-          ? { items: [{ ...state, resource: session, createdAt }, ...fixture.extra], nextCursor: fixture.nextCursor }
+          ? { items: fixture.absent ? [] : [{ ...state, resource: session, createdAt: fixture.createdAt }, ...fixture.extra],
+            nextCursor: fixture.nextCursor }
           : { items: [
             { resource: 'ahp-session:/archived', title: 'Lead', status: 65 },
             { resource: 'provider:/legacy', title: 'Lead', status: 1 },
@@ -87,6 +102,12 @@ async function fixture(t, { pipe, voice, port = 0 } = {}) {
   return fixture;
 }
 
+async function disconnect(f) {
+  const closed = once(f.socket, 'close');
+  f.socket.close();
+  await closed;
+}
+
 test('only trusted loopback endpoints with distinct labels can replace local discovery', () => {
   for (const url of ['ws://example.org', 'file:///example', 'http://127.0.0.1', 'ws://user@127.0.0.1',
     'ws://127.0.0.1/#part', 'bad', '']) {
@@ -98,13 +119,14 @@ test('only trusted loopback endpoints with distinct labels can replace local dis
   assert.throws(() => configured({ VOICE_AHP_URL_2: url }), /label/);
   assert.throws(() => endpointSource({ VOICE_AHP_URL_WORK: url, VOICE_TPM_SESSION: session }, { desktop: true }),
     /requires local VS Code/);
+  for (const config of [{}, { VOICE_AHP_URL: 'ws://127.0.0.1' }, { VOICE_AHP_URL: url },
+    { VOICE_AHP_URL: 'wss://[::1]', VOICE_AHP_URL_WORK: 'wss://127.0.0.1' }]) {
+    assert.throws(() => standalone({ ...config, VOICE_AHP_DIRECT_TLS: '1' }), /dedicated/);
+  }
 });
 
-test('the HTTP preview and confirmation reach only the reviewed Windows pipe chat', {
-  skip: process.platform !== 'win32',
-}, async t => {
-  const pipe = String.raw`\\.\pipe\vscode-agent-host-fixture-${crypto.randomUUID()}`;
-  const { app, events } = await fixture(t, { pipe });
+test('the HTTP preview and confirmation reach only the reviewed Windows pipe chat', windows, async t => {
+  const { app, events } = await fixture(t, { pipe: pipeName() });
   const { origin, close } = await serve(app);
   t.after(close);
   const post = async (action, fields) => {
@@ -129,12 +151,9 @@ test('the HTTP preview and confirmation reach only the reviewed Windows pipe cha
   assert.equal(sent[0].params.action.message.text, 'fixture only');
 });
 
-test('a desktop pin requires the exact local session, title and writable chat, and never follows a new pipe', {
-  skip: process.platform !== 'win32',
-}, async t => {
-  const pipe = () => String.raw`\\.\pipe\vscode-agent-host-fixture-${crypto.randomUUID()}`;
-  const a = await fixture(t, { pipe: pipe() });
-  const b = await fixture(t, { pipe: pipe() });
+test('a desktop pin requires the exact local session, title and writable chat, and never follows a new pipe', windows, async t => {
+  const a = await fixture(t, { pipe: pipeName() });
+  const b = await fixture(t, { pipe: pipeName() });
   let editors = [a.editor];
   const host = createHosts(endpointSource({ VOICE_TPM_SESSION: session }, {
     desktop: true, discover: () => editors,
@@ -199,9 +218,7 @@ test('a replacement on the same loopback port cannot inherit a recipient, armed 
   assert.deepEqual(Object.keys(review).sort(), ['label', 'queued', 'waiting']);
   await assert.rejects(run('connect'), /current preview/);
   const { port } = a.server.address();
-  const closed = once(a.socket, 'close');
-  a.socket.close();
-  await closed;
+  await disconnect(a);
   await new Promise(resolve => a.server.close(resolve));
   const b = await fixture(t, { port });
   assert.equal(b.endpoint, a.endpoint);
@@ -225,6 +242,263 @@ test('a replacement on the same loopback port cannot inherit a recipient, armed 
   await run('confirm', { id: next.preview.id });
   const sent = [...a.events, ...b.events].filter(e => e.method === 'dispatchAction');
   assert.deepEqual(sent.map(e => e.params.action.message.text), ['Fresh draft']);
+});
+
+test('approved typing and offline release survive restart and drain in order to the verified pipe only', windows, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'voice-restart-test-'));
+  const file = join(directory, 'test.sqlite');
+  let outbox = new Outbox(file);
+  t.after(() => {
+    outbox.close();
+    rmSync(directory, { recursive: true });
+  });
+  const voice = { interpret: async () => ({ kind: 'message', target: '', text: 'Second', ending: 'clear' }) };
+  const f = await fixture(t, { pipe: pipeName(), outbox, voice });
+  const { current } = await f.run('connect');
+  await f.run('prepare');
+  const { preview } = await f.run('type', { text: 'First' });
+  assert.deepEqual(outbox.list(), []);
+  await disconnect(f);
+  assert.match((await f.run('confirm', { id: preview.id })).notice, /Waiting locally/);
+  const released = await f.run('release', { audio: 'not persisted', image: 'not persisted' });
+  assert.equal(released.canWait, true);
+  assert.equal(released.preview.onRelease, true);
+  assert.equal(outbox.list().length, 1);
+  await f.run('confirm', { id: released.preview.id });
+  await assert.rejects(f.run('confirm', { id: released.preview.id }), /expired/);
+  const [second, first] = outbox.list();
+  assert.ok(second.blocked && !first.blocked);
+  assert.doesNotMatch(JSON.stringify(outbox.read(second.id)), /not persisted|ahp-session:|ahp-chat:|clientId|tkn|pipe/);
+  assert.notEqual(second.id, released.preview.id);
+  assert.ok(!f.events.some(e => e.method === 'dispatchAction'));
+  await f.app.host.close();
+  outbox.close();
+  outbox = new Outbox(file);
+  await deliverPending(outbox, endpointSource({}, { discover: () => [] }));
+  f.absent = true;
+  await deliverPending(outbox, f.source);
+  f.absent = false;
+  assert.equal(outbox.status(first.id), 'waiting');
+  await deliverPending(outbox, f.source);
+  assert.equal(outbox.status(first.id), 'started');
+  assert.equal(outbox.status(second.id), 'waiting');
+  f.state.chats[1].status = 24;
+  await deliverPending(outbox, f.source);
+  await deliverPending(outbox, f.source);
+  assert.equal(outbox.status(second.id), 'queued');
+  assert.equal(f.app.current, current);
+  const sent = f.events.filter(e => e.method === 'dispatchAction').map(e => e.params);
+  assert.deepEqual(sent.map(p => [p.channel, p.action.turnId ?? p.action.id, p.action.message.text, p.action.kind]), [
+    [chosen.resource, first.id, 'First', undefined], [chosen.resource, second.id, 'Second', 'queued'],
+  ]);
+});
+
+test('offline work stops for a different pipe, session incarnation, chat or lost acknowledgment', windows, async t => {
+  const outbox = new Outbox(':memory:');
+  t.after(() => outbox.close());
+  const a = await fixture(t, { pipe: pipeName(), outbox });
+  const b = await fixture(t, { pipe: pipeName() });
+  await a.run('connect');
+  await disconnect(a);
+  const approve = async () => {
+    const { preview } = await a.run('type', { text: 'Keep this' });
+    assert.equal(preview.offline, 'waiting');
+    await a.run('confirm', { id: preview.id });
+    return outbox.list()[0].id;
+  };
+  for (const change of ['host', 'session', 'chat', 'provider', 'duplicate']) {
+    const id = await approve();
+    if (change === 'session') a.createdAt = '2026-01-01T00:00:01Z';
+    if (change === 'chat') a.state.defaultChat = other.resource;
+    if (change === 'provider') a.state.chats[1].provider = 'different';
+    if (change === 'duplicate') a.state.chats.push(chosen);
+    await deliverPending(outbox, change === 'host' ? b.source : a.source);
+    a.createdAt = createdAt;
+    a.state.defaultChat = chosen.resource;
+    a.state.chats = [other, { ...chosen }];
+    await deliverPending(outbox, a.source);
+    assert.equal(outbox.status(id), 'review');
+    outbox.cancel(id, 'review');
+  }
+  assert.ok(![...a.events, ...b.events].some(e => e.method === 'dispatchAction'));
+  const id = await approve();
+  a.echo = 'lost';
+  await deliverPending(outbox, a.source);
+  await deliverPending(outbox, a.source);
+  assert.equal(outbox.status(id), 'uncertain');
+  assert.equal(outbox.read(id).text, 'Keep this');
+  assert.equal(a.events.filter(e => e.method === 'dispatchAction').length, 1);
+});
+
+// Issue short-lived fixture certificates in memory. Never install a trust root or write a key file.
+function certificate() {
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference='Stop'
+    $rsa=[Security.Cryptography.RSA]::Create(2048)
+    $req=[Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Fixture-' + [guid]::NewGuid(),$rsa,
+      [Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509Extension]::new(
+      '2.5.29.17',[byte[]](48,6,135,4,127,0,0,1),$false))
+    $cert=$req.CreateSelfSigned([DateTimeOffset]::Now.AddMinutes(-1),[DateTimeOffset]::Now.AddHours(1))
+    [Console]::WriteLine([Convert]::ToBase64String($cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx)))
+    [Console]::WriteLine([Convert]::ToBase64String($cert.RawData))
+  `], { windowsHide: true, timeout: 10_000, encoding: 'utf8' });
+  assert.equal(result.status, 0, 'Cannot create an in-memory TLS fixture');
+  const [pfx, raw] = result.stdout.trim().split(/\r?\n/);
+  return { pfx: Buffer.from(pfx, 'base64'), ca: new X509Certificate(Buffer.from(raw, 'base64')).toString() };
+}
+
+test('a dedicated standalone TLS host can restart, but even a trusted replacement cannot inherit its work', windows, async t => {
+  const original = certificate(), replacement = certificate();
+  const outbox = new Outbox(':memory:');
+  t.after(() => outbox.close());
+  const f = await fixture(t, { outbox, pfx: original.pfx });
+  await assert.rejects(f.run('connect'), /AHP request failed/);
+  const connect = tls.connect;
+  t.mock.method(tls, 'connect', (options, ...args) =>
+    connect({ ...options, ca: [original.ca, replacement.ca] }, ...args));
+  const forwarded = createHosts(standalone({ VOICE_AHP_URL: f.endpoint }), outbox);
+  t.after(() => forwarded.close());
+  const [session] = await forwarded.list();
+  assert.equal((await forwarded.review(session)).offline, 'review');
+  await forwarded.close();
+  await f.run('connect');
+  const { port } = f.server.address();
+  await disconnect(f);
+  await new Promise(resolve => f.server.close(resolve));
+  const approve = async () => {
+    const { preview } = await f.run('type', { text: 'Synthetic TLS delivery' });
+    assert.equal(preview.offline, 'waiting');
+    await f.run('confirm', { id: preview.id });
+    return outbox.list()[0].id;
+  };
+  const first = await approve();
+  const wrong = await fixture(t, { port, pfx: replacement.pfx });
+  await deliverPending(outbox, wrong.source);
+  assert.equal(outbox.status(first), 'review');
+  assert.ok(!wrong.events.some(e => e.method === 'dispatchAction'));
+  outbox.cancel(first, 'review');
+
+  const second = await approve();
+  const restarted = await fixture(t, { pfx: original.pfx });
+  const checking = Promise.withResolvers();
+  const proceed = Promise.withResolvers();
+  const worker = startWorker(outbox, { async discover() {
+    checking.resolve();
+    await proceed.promise;
+    return restarted.source.discover();
+  } });
+  await checking.promise;
+  const stopped = worker.stop();
+  proceed.resolve();
+  await stopped;
+  assert.equal(outbox.status(second), 'waiting');
+  assert.ok(!restarted.events.some(e => e.method === 'dispatchAction'));
+  const offline = Promise.withResolvers();
+  let online = false;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const scheduled = startWorker(outbox, { discover: () => online ? restarted.source.discover() : [] }, offline.resolve);
+  await offline.promise;
+  assert.equal(outbox.status(second), 'waiting');
+  const connected = once(restarted.listener, 'connection');
+  online = true;
+  t.mock.timers.tick(15_001);
+  const [socket] = await connected;
+  await once(socket, 'close');
+  await scheduled.stop();
+  assert.equal(outbox.status(second), 'started');
+  assert.deepEqual(restarted.events.filter(e => e.method === 'dispatchAction').map(e => e.params.action.turnId), [second]);
+});
+
+test('a stale named release needs review and cannot be overtaken by a new approval on a fresh connection', windows, async t => {
+  const outbox = new Outbox(':memory:');
+  t.after(() => outbox.close());
+  const voice = { interpret: () => ({ kind: 'tell', target: 'Lead', text: 'First', ending: 'clear' }) };
+  const f = await fixture(t, { pipe: pipeName(), outbox, voice });
+  await f.run('connect');
+  await f.run('prepare');
+  await disconnect(f);
+  const { preview } = await f.run('release');
+  await f.run('confirm', { id: preview.id });
+  const [first] = outbox.list();
+  f.extra = [{ ...f.state, resource: 'ahp-session:/duplicate', createdAt }];
+  await deliverPending(outbox, f.source);
+  assert.equal(outbox.status(first.id), 'review');
+  f.extra = [];
+  const fresh = await f.run('connect');
+  assert.equal(fresh.current, null);
+  await f.run('switch', { id: fresh.sessions[0].id });
+  const draft = await f.run('type', { text: 'Second' });
+  const confirmed = await f.run('confirm', { id: draft.preview.id });
+  assert.match(confirmed.notice, /Waiting locally/);
+  assert.equal(outbox.list()[0].blocked, 1);
+  assert.ok(!f.events.some(e => e.method === 'dispatchAction'));
+  outbox.cancel(first.id, 'review');
+  const untouched = await f.run('type', { text: 'Not approved' });
+  await deliverPending(outbox, f.source);
+  assert.deepEqual(f.app.view(), untouched);
+  assert.deepEqual(f.events.filter(e => e.method === 'dispatchAction').map(e => e.params.action.message.text), ['Second']);
+});
+
+test('plain loopback works online but a disconnected approval requires review and can be cancelled over HTTP', windows, async t => {
+  const outbox = new Outbox(':memory:');
+  const f = await fixture(t, { outbox });
+  const service = await serve(f.app, { outbox });
+  t.after(service.close);
+  const post = async (action, fields) => {
+    const response = await fetch(`${service.origin}/api`, {
+      method: 'POST', headers: { origin: service.origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action, revision: f.app.revision, ...fields }),
+    });
+    return response.json();
+  };
+  await post('connect');
+  const live = await post('type', { text: 'Approved online' });
+  const receipt = await post('confirm', { id: live.state.preview.id });
+  assert.equal(receipt.outbox.items[0].state, 'started');
+  const dropping = await post('type', { text: 'Lost before dispatch' });
+  f.disconnectOn = 'listSessions';
+  const interrupted = await post('confirm', { id: dropping.state.preview.id });
+  assert.equal(interrupted.error, undefined);
+  assert.match(interrupted.state.notice, /Saved locally.*Outbox/);
+  assert.equal(interrupted.state.preview, undefined);
+  const [stopped] = interrupted.outbox.items;
+  assert.equal(stopped.state, 'review');
+  assert.equal(outbox.read(stopped.id).text, 'Lost before dispatch');
+  await post('cancelDelivery', stopped);
+  const local = await post('type', { text: 'Needs review' });
+  assert.equal(local.state.preview.offline, 'review');
+  assert.equal(outbox.list().length, 1);
+  const saved = await post('confirm', { id: local.state.preview.id });
+  const [item] = saved.outbox.items;
+  assert.equal(item.state, 'review');
+  await deliverPending(outbox, f.source);
+  assert.doesNotMatch(JSON.stringify(await post('health')), /Needs review|Approved online/);
+  assert.equal((await post('outboxText', { id: item.id })).text, 'Needs review');
+  assert.match((await post('cancelDelivery', { id: item.id, state: 'waiting' })).error, /changed/);
+  assert.equal((await post('cancelDelivery', item)).outbox.items.length, 1);
+  assert.equal(f.events.filter(e => e.method === 'dispatchAction').length, 1);
+});
+
+test('manual selection adopts updated titles without pinning voice before opt-in', windows, async t => {
+  const outbox = new Outbox(':memory:');
+  t.after(() => outbox.close());
+  const voice = { interpret: () => ({ kind: 'message', target: '', text: 'Test', ending: 'clear' }) };
+  const f = await fixture(t, { outbox, voice });
+  const { current } = await f.run('connect');
+  for (const action of ['tpm', 'switch', 'type']) {
+    f.state.title = 'Updated ' + action;
+    const selected = await f.run(action, { id: current, text: 'Back to TPM' });
+    assert.equal(selected.current, current);
+    assert.equal(selected.sessions[0].title, f.state.title);
+    assert.ok(selected.notice.includes(f.state.title));
+  }
+  f.state.chats[1].title = 'Host-generated title';
+  await f.run('prepare');
+  f.state.chats[1].title = 'Changed after opt-in';
+  await assert.rejects(f.run('release'), /changed/);
+  assert.deepEqual(outbox.list(), []);
+  assert.ok(!f.events.some(e => e.method === 'dispatchAction'));
 });
 
 test('an incomplete second host invalidates the whole catalog, including during voice review', async t => {

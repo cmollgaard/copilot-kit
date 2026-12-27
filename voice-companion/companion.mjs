@@ -17,12 +17,16 @@ export class Companion {
 
   get busy() { return this.activity?.status === 'waiting'; }
 
+  get canWait() {
+    return Boolean(this.host?.canWait?.(this.sessions.find(s => s.id === this.current)));
+  }
+
   view() {
     const { revision, current, tpm, connected, notice, draft, pending, voice } = this;
     return {
       revision, current, tpm, connected, notice,
       activity: this.activity && { ...this.activity },
-      disconnected: connected && this.host.disconnected,
+      disconnected: connected && this.host.disconnected, canWait: this.canWait,
       canConnect: Boolean(this.host), sourceLabel: this.host?.label, loadLabel: this.host?.loadLabel,
       canRecord: Boolean(voice),
       canPublish: Boolean(voice?.canPublish), published: Boolean(voice?.published),
@@ -31,7 +35,7 @@ export class Companion {
       pendingText: pending?.intent.text,
       preview: draft && {
         id: draft.id, recipient: draft.session.id, text: draft.text, once: draft.once,
-        onRelease: draft.onRelease,
+        onRelease: draft.onRelease, offline: draft.review?.offline,
         chat: draft.review?.label, queued: draft.review?.queued, waiting: draft.review?.waiting, error: draft.error,
       },
     };
@@ -61,7 +65,9 @@ export class Companion {
   async review(session, options) {
     if (!session) throw new UserError('Choose a live recipient before enabling voice.');
     this.activity.step = 'review';
-    return this.host.review(session, options);
+    const reference = await this.host.review(session, options);
+    if (reference.updatedTitle) session.title = reference.updatedTitle;
+    return reference;
   }
 
   checkChoiceExpiry() {
@@ -87,10 +93,16 @@ export class Companion {
       draft.id = undefined;
       if (Date.now() >= draft.expires) throw new UserError('Preview expired. Prepare a new one.');
       if (this.host) {
-        if (!this.connected || this.host.disconnected) throw new UserError('Host disconnected. Check the chat before trying again.');
+        if (!this.connected || (this.host.disconnected && !draft.review?.offline)) {
+          throw new UserError('Host disconnected. Check the chat before trying again.');
+        }
         const delivery = await this.host.send(draft.session, draft.review, draft.text);
         if (delivery === 'queued') this.notice = `Host confirmed a queued follow-up for ${draft.session.title}.`;
         else if (delivery === 'started') this.notice = `Host accepted the turn for ${draft.session.title}.`;
+        else if (delivery === 'waiting') this.notice = `Waiting locally for ${draft.session.title}. Cancel in Outbox.`;
+        else if (delivery === 'review') this.notice = 'Saved locally. Check the recipient in Outbox. No automatic delivery.';
+        else if (delivery === 'sending') this.notice = 'Checking host confirmation. See Outbox for the result.';
+        else if (delivery === 'cancelled') this.notice = 'Cancelled in Outbox.';
         else throw new UserError('Delivery unconfirmed. Check the chat before trying again.');
       } else {
         this.notice = `Simulated delivery to ${draft.session.title}. Nothing sent.`;
@@ -118,6 +130,12 @@ export class Companion {
       }
       this.connected = true;
       this.sessions = list;
+      if (this.current && this.host.canWait && !this.host.resolvePin) {
+        const selected = list.find(s => s.id === this.current);
+        this.tpm = this.current = null;
+        await this.review(selected);
+        if (findDefault(list, this.defaultName) === selected.id) this.tpm = this.current = selected.id;
+      }
       this.notice = !list.length ? 'The host lists no available sessions.'
         : this.current ? 'Session list updated.' : 'Choose your TPM or switch to a session.';
       return;
@@ -130,7 +148,7 @@ export class Companion {
     }
     if (this.host) {
       if (!this.connected) throw new UserError(`${this.host.loadLabel} first.`);
-      if (this.host.disconnected) throw new UserError('Host disconnected. Refresh the session list.');
+      if (this.host.disconnected && !this.canWait) throw new UserError('Host disconnected. Refresh the session list.');
       if (!this.sessions.length) throw new UserError('The host lists no available sessions. Refresh the session list.');
     }
     if (action === 'prepare' && this.desktop && this.host && this.voice && !this.pending) {
@@ -141,6 +159,7 @@ export class Companion {
     if ((action === 'tpm' || action === 'switch') && !this.pending) {
       const session = this.sessions.find(s => s.id === input.id);
       if (!session) throw new UserError('That session is unavailable. Refresh the list.');
+      if (this.host?.canWait) await this.review(session);
       if (action === 'tpm') this.tpm = session.id;
       this.current = session.id;
       this.notice = `Now talking to ${session.title}.`;
@@ -183,18 +202,22 @@ export class Companion {
       this.draft = result.draft;
       if (this.connected) {
         const { session } = this.draft;
+        const { title } = session;
         this.draft.review = await this.review(session, { automatic, named });
         if (automatic) this.draft.onRelease = true;
         if (this.draft.review.updatedTitle) {
-          this.notice = `The host updated the name of "${session.title}". Check the new name before confirming.`;
-          session.title = this.draft.review.updatedTitle;
+          this.notice = `The host updated the name of "${title}". Check the new name before confirming.`;
         }
       }
       this.draft.id = randomUUID();
       this.draft.expires = Date.now() + 120_000;
     }
     if (result.current) {
-      if (automatic) await this.review(this.sessions.find(s => s.id === result.current), { automatic, named });
+      if (automatic || this.host?.canWait) {
+        const session = this.sessions.find(s => s.id === result.current);
+        await this.review(session, { automatic, named });
+        this.notice = `Now talking to ${session.title}.`;
+      }
       this.current = result.current;
     }
   }

@@ -3,7 +3,7 @@ import { minReleaseSamples, wave } from './wave.mjs';
 
 const $ = id => document.getElementById(id);
 const session = id => state.sessions.find(item => item.id === id);
-const needsHost = () => state.canConnect && (!state.connected || state.disconnected || !state.sessions.length);
+const needsHost = () => state.canConnect && (!state.connected || !state.sessions.length || (state.disconnected && !state.canWait));
 const waiting = {
   connect: 'Reading session summaries...', confirm: 'Waiting for host confirmation...',
   voice: 'Interpreting with Astra...', release: 'Interpreting with Astra...',
@@ -31,7 +31,7 @@ function notify(message, error = false) {
   $('notice').classList.toggle('error', error);
 }
 
-function lost(message = 'Companion unavailable. Check status before trying again. Nothing retries automatically.') {
+function lost(message = 'Companion unavailable. Check status and the destination before sending again.') {
   unavailable = true;
   notify('');
   $('fatal').hidden = $('recover').hidden = false;
@@ -56,11 +56,11 @@ async function act(action, input) {
     clearTimeout(reminder);
     // Only a fresh native release may advance this exact preview. Never advance a recovered state.
     if (desktop && armed && action === 'release' && !result.error && result.state.preview?.onRelease &&
-        result.state.preview.id && result.state.connected && !result.state.disconnected &&
+        result.state.preview.id && result.state.connected && (!result.state.disconnected || result.state.preview.offline) &&
         result.state.current === state.current && result.state.revision === state.revision + 1) {
       state = result.state;
       approving = state.preview.id;
-      notify(`Waiting for host confirmation: ${session(state.preview.recipient).title}...`);
+      notify(state.disconnected ? 'Saving approved text locally...' : `Waiting for host confirmation: ${session(state.preview.recipient).title}...`);
       result = await request('confirm', { id: approving });
     }
     if (action === 'stop' && result.stopped !== undefined) {
@@ -83,14 +83,15 @@ async function act(action, input) {
     $('fatal').hidden = $('recover').hidden = true;
     const unchanged = recovering && state?.revision === result.state.revision;
     state = result.state;
+    renderOutbox(result.outbox);
     if (action === 'type' && $('text').value === input.text && (!result.error || state.preview)) $('text').value = '';
     if (action === 'cancel') $('text').value = '';
     if (audio && (action === 'connect' || recovering)) $('names').checked = false;
     if (audio && !result.error && (action === 'voice' || action === 'confirm')) clearClip();
     render();
-    const error = result.error || (recovering && activity?.status === 'failed' && 'The last request failed. Nothing was retried.');
-    const notice = unchanged ? 'Status checked. No request was repeated.' : state.notice;
-    notify(state.preview?.error ? '' : error || notice, Boolean(error));
+    const error = result.error || (recovering && activity?.status === 'failed' && 'The last request failed. Check the destination.');
+    const notice = action === 'cancelDelivery' ? 'Removed from Outbox.' : unchanged ? 'Status checked. No request was repeated.' : state.notice;
+    notify(state.preview?.error && action !== 'cancelDelivery' ? '' : error || notice, Boolean(error));
     if (desktop && action === 'prepare' && !result.error && !needsHost() && state.current) {
       desktop.postMessage($('f8').checked ? 'arm-f8' : 'arm');
     }
@@ -113,6 +114,57 @@ async function act(action, input) {
     $('recover').disabled = false;
     if (state) lock();
   }
+}
+
+let outboxVersion;
+function renderOutbox(outbox) {
+  const version = JSON.stringify(outbox);
+  if (!outbox || version === outboxVersion) return;
+  outboxVersion = version;
+  const { items = [], notice } = outbox;
+  const labels = {
+    waiting: 'Waiting locally', checking: 'Checking original chat', sending: 'Checking host confirmation', started: 'Host accepted',
+    queued: 'Host queued', review: 'Needs review. No automatic send.', uncertain: 'Unconfirmed. Check the chat.',
+  };
+  const pending = items.filter(item => !['started', 'queued'].includes(item.state));
+  $('outbox').hidden = false;
+  $('outboxTitle').textContent = pending.length ? `Outbox (${pending.length} pending)` : 'Outbox';
+  $('outboxNotice').textContent = notice || (!items.length ? 'No deliveries.' : '');
+  $('deliveries').replaceChildren(...items.map(({ id, code, state, blocked }) => {
+    const row = document.createElement('section');
+    const label = document.createElement('b');
+    label.textContent = blocked ? 'Waiting locally behind an earlier message' : labels[state];
+    if (['uncertain', 'review'].includes(state)) label.className = 'error';
+    const detail = document.createElement('p');
+    detail.textContent = `Session ${code} / Message ${id.slice(0, 8)}`;
+    row.append(label, detail);
+    if (!['waiting', 'checking', 'review', 'uncertain'].includes(state)) return row;
+    const text = document.createElement('p');
+    text.className = 'payload';
+    text.hidden = true;
+    const show = document.createElement('button');
+    show.className = 'quiet';
+    show.textContent = 'Show text';
+    show.onclick = async () => {
+      try {
+        if (text.hidden) {
+          const result = await request('outboxText', { id });
+          if (result.error) return notify(result.error, true);
+          text.textContent = result.text;
+        } else text.textContent = '';
+        text.hidden = !text.hidden;
+        show.textContent = text.hidden ? 'Show text' : 'Hide text';
+      } catch {
+        notify('Cannot read the outbox. Check status before trying again.', true);
+      }
+    };
+    const cancel = document.createElement('button');
+    cancel.className = 'quiet';
+    cancel.textContent = state === 'uncertain' ? 'Dismiss after checking' : 'Cancel delivery';
+    cancel.onclick = () => act('cancelDelivery', { id, state });
+    row.append(text, show, cancel);
+    return row;
+  }));
 }
 
 function itemButton(item, index) {
@@ -144,7 +196,7 @@ function render() {
   const { sessions, current, tpm, choices, preview, canRecord, canConnect, connected, disconnected } = state;
   const unloaded = canConnect && !connected;
   $('mode').className = `badge ${disconnected ? 'error' : connected ? 'live' : canRecord ? 'voice' : ''}`;
-  $('mode').textContent = disconnected ? 'Host disconnected' : connected ? 'Live sessions'
+  $('mode').textContent = disconnected ? (state.canWait ? 'Host offline / Outbox' : 'Host disconnected') : connected ? 'Live sessions'
     : unloaded ? 'Not connected' : 'Offline trial / No delivery';
   $('recipient').textContent = needsHost() ? 'No live recipient' : session(current)?.title ?? 'Choose a recipient';
   $('detail').textContent = unloaded ? 'Load live sessions to choose a recipient.'
@@ -155,7 +207,7 @@ function render() {
     : canConnect ? state.sourceLabel : 'Example sessions';
   $('count').textContent = sessions.length;
   $('connect').hidden = !canConnect;
-  $('connect').className = needsHost() ? 'primary' : 'quiet';
+  $('connect').className = needsHost() || disconnected ? 'primary' : 'quiet';
   $('connect').textContent = connected ? 'Refresh sessions' : state.loadLabel;
   $('sessions').replaceChildren(...sessions.map(item => itemButton(item)));
   $('tpm').replaceChildren(...sessions.map(item => new Option(`${item.title} / ${item.detail}`, item.id)));
@@ -181,14 +233,18 @@ function render() {
     $('delivery').classList.toggle('error', Boolean(preview.error) || disconnected || uncertain);
     const followUp = preview.waiting ? 'Waiting for input. This queues a separate turn and does not answer the request.'
       : 'Queue a separate turn after existing work. It may start immediately if the chat becomes idle.';
+    const offline = preview.offline === 'waiting' ? 'Keep on this PC until the verified chat returns or you cancel.'
+      : 'Save for review only. The returning host cannot prove its identity.';
     $('delivery').textContent = preview.error ?? (uncertain ? 'Delivery unconfirmed. Check the chat before trying again.'
-      : disconnected ? 'Host disconnected. Copy your draft before discarding.'
+      : disconnected ? preview.offline ? offline : 'Host disconnected. Copy your draft before discarding.'
       : !connected ? 'Simulation only. No message will leave the companion.'
-      : `${preview.queued ? followUp : 'Start a turn, or queue it if the chat becomes busy.'} Preview expires in two minutes.`);
+      : `${preview.queued ? followUp : 'Start a turn, or queue it if the chat becomes busy.'} Preview expires in two minutes.` +
+        (preview.offline ? ` If offline: ${offline}` : ''));
     $('discard').textContent = preview.id && !uncertain ? 'Discard' : 'Dismiss draft';
-    $('confirm').hidden = !preview.id || disconnected || uncertain;
+    $('confirm').hidden = !preview.id || (disconnected && !preview.offline) || uncertain;
     $('confirm').classList.toggle('live', connected);
-    $('confirm').textContent = !connected ? 'Simulate delivery' : preview.queued ? 'Confirm queue' : 'Confirm send';
+    $('confirm').textContent = !connected ? 'Simulate delivery' : disconnected
+      ? (preview.offline === 'waiting' ? 'Confirm local delivery' : 'Save for review') : preview.queued ? 'Confirm queue' : 'Confirm send';
     return;
   }
   $('clarify').hidden = !choices;
@@ -214,7 +270,7 @@ function lock() {
     if (!press || button !== hold) button.disabled = blocked;
   }
   for (const button of document.querySelectorAll('#sessions button, #tpm, #back')) {
-    button.disabled = blocked || deciding || needsHost();
+    button.disabled = blocked || deciding || needsHost() || state.disconnected;
   }
   $('connect').disabled = blocked || deciding;
   $('stop').disabled = blocked || navigating;
@@ -239,7 +295,7 @@ function lock() {
     $('shortcutHint').textContent = recording ? 'Release to send. Say "discard" last to cancel. At 30 seconds the recording is cancelled.'
       : armed && state.choices ? `Hold ${shortcut} and say a number or "discard".`
       : armed ? `Hold ${shortcut} to talk. Release to send, or say "discard" last.`
-      : 'Hold to record. Release sends audio to Astra, including "discard". Clear messages go to the chat without review. This can use credits. No screen or session names.';
+      : 'Release sends audio to Astra, including "discard". Clear messages go without review. Offline text stays on this PC until delivered or cancelled. This can use credits. No screen or session names.';
     desktop.postMessage(blocked || audio || state.preview || inactive ? 'block' : 'allow');
     if (armed && inactive) desktop.postMessage('disarm');
   }
@@ -479,11 +535,12 @@ if (desktop) {
 await act('state');
 if (desktop && state) desktop.postMessage('ready');
 setInterval(async () => {
-  if (busy || press || recording || unavailable || !(state?.connected || state?.published)) return;
+  if (busy || press || recording || unavailable || !(state?.connected || state?.published || (state && outboxVersion))) return;
   const previous = state;
   try {
     const health = await request('health');
     if (state !== previous || busy || press || recording) return;
+    renderOutbox(health.outbox);
     if ((state.connected && health.disconnected !== state.disconnected) || health.published !== state.published) {
       if (state.published && !health.published) notify('The local listener stopped. Restart the companion before publishing again.', true);
       state.disconnected = state.connected && health.disconnected;

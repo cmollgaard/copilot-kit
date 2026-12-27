@@ -112,6 +112,12 @@
       <label for="tpm">Default TPM</label>
       <select id="tpm"></select>
       <p>Changing the default also switches your current recipient.</p>
+      <details id="outbox" hidden>
+        <summary id="outboxTitle">Outbox</summary>
+        <p id="outboxNotice" role="status"></p>
+        <p>Check the original chat before dismissing an unconfirmed delivery. For review, copy the text, cancel the item and choose the recipient again.</p>
+        <div id="deliveries"></div>
+      </details>
       <details id="hosting" hidden>
         <summary>Publish a local session</summary>
         <p>Open a separate, empty text session on loopback. Authorized clients can start paid turns. No recordings or stills.</p>

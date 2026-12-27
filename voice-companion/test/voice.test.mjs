@@ -9,6 +9,7 @@ import { CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk';
 import { createHosts } from '../ahp.mjs';
 import { Companion } from '../companion.mjs';
 import { endpointSource } from '../endpoints.mjs';
+import { Outbox } from '../outbox/store.mjs';
 import { Voice } from '../voice.mjs';
 import { sampleRate, wave } from '../web/wave.mjs';
 
@@ -233,9 +234,11 @@ test('synthetic audio routes reviewed text into an existing local SDK chat only 
   assert.equal(url.hostname, '127.0.0.1');
   assert.ok(listener.token);
   url.searchParams.set('tkn', listener.token);
+  const outbox = process.platform === 'win32' ? new Outbox(':memory:') : undefined;
+  t.after(() => outbox?.close());
   const host = createHosts(endpointSource({ VOICE_AHP_URL_Fixture: url.href }, {
     discover: () => assert.fail('A standalone SDK host must not need editor discovery'),
-  }));
+  }), outbox);
   t.after(() => host.close());
   const app = new Companion({ host, voice: sdk.voice });
   const run = (action, fields) => app.act(action, { revision: app.revision, ...fields });
@@ -250,8 +253,10 @@ test('synthetic audio routes reviewed text into an existing local SDK chat only 
   assert.equal(preview.text, intent.text);
   assert.equal(messages.length, 0);
   assert.equal(sdk.requests.length, 1);
+  if (outbox) assert.deepEqual(outbox.list(), []);
   const { notice } = await run('confirm', { id: preview.id });
   assert.match(notice, /accepted/);
+  if (outbox) assert.deepEqual(outbox.list().map(item => item.state), ['started']);
   await idle;
   assert.deepEqual(messages.map(m => m.content), [intent.text]);
   assert.deepEqual(messages[0].attachments ?? [], []);
