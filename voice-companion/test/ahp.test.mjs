@@ -3,19 +3,22 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as secureServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import tls from 'node:tls';
 import { chatReducer } from '@microsoft/agent-host-protocol';
 import { WebSocketServer } from 'ws';
 import { createHosts } from '../ahp.mjs';
 import { Companion } from '../companion.mjs';
-import { endpointSource } from '../endpoints.mjs';
+import { discoverLocal, endpointSource } from '../endpoints.mjs';
+import { readEndpoint } from '../hosts.mjs';
 import { Outbox } from '../outbox/store.mjs';
 import { deliverPending, startWorker } from '../outbox/worker.mjs';
+import { localFile } from '../outbox/windows.mjs';
 import { serve } from '../server.mjs';
 
 const session = 'ahp-session:/s1';
@@ -55,6 +58,7 @@ async function fixture(t, { pipe, voice, port = 0, outbox, pfx } = {}) {
   const fixture = { app, state, events, run, endpoint, editor, server, listener, source, createdAt, echo: 'accept', extra: [] };
   listener.on('connection', (socket, request) => {
     fixture.socket = socket;
+    fixture.authorized = new URL(request.url, 'ws://localhost').searchParams.get('tkn') === connectionToken;
     if (pipe) assert.ok(new URL(request.url, 'ws://localhost').searchParams.get('tkn') === connectionToken);
     const emit = message => socket.send(JSON.stringify({ jsonrpc: '2.0', ...message }));
     let clientId;
@@ -117,21 +121,143 @@ test('only trusted loopback endpoints with distinct labels can replace local dis
   assert.doesNotThrow(() => configured({ VOICE_AHP_URL_WORK_2: url }));
   assert.throws(() => configured({ VOICE_AHP_URL: url, VOICE_AHP_URL_PRIMARY: url }), /distinct label/);
   assert.throws(() => configured({ VOICE_AHP_URL_2: url }), /label/);
-  assert.throws(() => endpointSource({ VOICE_AHP_URL_WORK: url, VOICE_TPM_SESSION: session }, { desktop: true }),
-    /requires local VS Code/);
   for (const config of [{}, { VOICE_AHP_URL: 'ws://127.0.0.1' }, { VOICE_AHP_URL: url },
     { VOICE_AHP_URL: 'wss://[::1]', VOICE_AHP_URL_WORK: 'wss://127.0.0.1' }]) {
     assert.throws(() => standalone({ ...config, VOICE_AHP_DIRECT_TLS: '1' }), /dedicated/);
   }
 });
 
+test('Stable and Insiders share exact entries, but partial or conflicting discovery cannot route', async () => {
+  const first = { schemaVersion: 2, type: 'editor', pid: 1, instanceId: 'a', connectionToken: 'fixture',
+    endpoint: { type: 'socket', path: pipeName() } };
+  const second = { ...first, pid: 2, instanceId: 'b', endpoint: { type: 'socket', path: pipeName() } };
+  const missing = Object.assign(new Error('Missing CLI'), { code: 'ENOENT' });
+  const run = (stable, insiders) => async (exe, args) => {
+    assert.deepEqual(args, ['agent', 'endpoints', '--log', 'off']);
+    const entries = ({ 'code-tunnel.exe': stable, 'code-tunnel-insiders.exe': insiders })[exe];
+    if (entries instanceof Error) throw entries;
+    return { stdout: JSON.stringify({ endpoints: entries }) };
+  };
+  const collect = (a, b) => endpointSource({}, { discover: () => discoverLocal(run(a, b)) }).discover();
+  const hosts = await collect([first], [first, second]);
+  assert.equal(hosts.length, 2);
+  assert.match(hosts[0].label, /Stable/);
+  assert.match(hosts[1].label, /Insiders/);
+  assert.equal((await collect(missing, [second])).length, 1);
+  assert.equal((await collect([first], missing)).length, 1);
+  await assert.rejects(collect(missing, missing), /PATH/);
+  await assert.rejects(collect([first], new Error('private')), /Insiders/);
+  await assert.rejects(collect([first], [{ ...first, connectionToken: 'changed' }]), /Conflicting/);
+  await assert.rejects(collect([first], [{ ...second, endpoint: first.endpoint }]), /Conflicting/);
+  await assert.rejects(collect([first], [{ ...second, endpoint: { type: 'socket', path: 'not local' } }]), /Incomplete/);
+});
+
+test('standalone local discovery uses the advertised loopback listener and no durable peer', async t => {
+  const f = await fixture(t);
+  const entry = { ...f.editor, type: 'standalone',
+    endpoint: { type: 'tcp', host: '127.0.0.1', port: f.listener.address().port } };
+  const source = endpointSource({}, { discover: () => [entry] });
+  const host = createHosts(source, {});
+  t.after(() => host.close());
+  const [item] = await host.list();
+  assert.equal(f.authorized, true);
+  assert.match(item.detail, /standalone/);
+  assert.equal((await host.review(item)).offline, 'review');
+  for (const host of ['localhost', '0.0.0.0', 'example.org', '127.0.0.1@example.org']) {
+    entry.endpoint.host = host;
+    await assert.rejects(source.discover(), /Incomplete/);
+  }
+});
+
+test('configured pin checks the exact resource across all hosts, title and default chat', async t => {
+  const a = await fixture(t), b = await fixture(t);
+  b.state.title = 'Different title';
+  const source = endpointSource({ VOICE_AHP_URL_One: a.endpoint, VOICE_AHP_URL_Two: b.endpoint,
+    VOICE_TPM_SESSION: session });
+  const host = createHosts(source);
+  t.after(() => host.close());
+  const app = new Companion({ desktop: true, host, defaultName: 'Lead' });
+  const load = () => app.act('connect', { revision: app.revision });
+  await assert.rejects(load(), /exactly one host/);
+  b.absent = true;
+  a.state.title = 'lead';
+  await assert.rejects(load(), /not be matched/);
+  a.state.title = 'Lead';
+  a.state.defaultChat = undefined;
+  await assert.rejects(load(), /unambiguous/);
+  a.state.defaultChat = chosen.resource;
+  const loaded = await load();
+  assert.equal(loaded.tpm, loaded.sessions[0].id);
+  b.absent = false;
+  await assert.rejects(host.review(app.sessions[0], { automatic: true }), /changed/);
+  assert.equal((await load()).tpm, null);
+  assert.ok(![...a.events, ...b.events].some(e => e.method === 'dispatchAction'));
+});
+
+test('host entry disables terminal echo before prompting and refuses a TTY without raw mode', async () => {
+  const input = new PassThrough(), notice = new PassThrough();
+  input.isTTY = true;
+  await assert.rejects(readEndpoint(input, notice), /Cannot hide/);
+  assert.equal(notice.read(), null);
+  input.setRawMode = value => { input.isRaw = value; };
+  const result = readEndpoint(input, notice);
+  assert.equal(input.isRaw, true);
+  const url = 'ws://127.0.0.1/?tkn=fixture';
+  input.end(`${url}\r\n`);
+  assert.equal(await result, url);
+  assert.equal(input.isRaw, false);
+  assert.ok(!notice.read().includes(url));
+});
+
+test('DPAPI hosts work for desktop and worker, never appear in views, and cannot override explicit URLs', windows, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'companion-hosts-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const env = { LOCALAPPDATA: directory, VOICE_TPM_SESSION: session };
+  const f = await fixture(t);
+  const token = f.editor.connectionToken;
+  const config = (command, input = '', ...flags) => {
+    const result = spawnSync(process.execPath, ['hosts.mjs', command, 'Fixture', ...flags], {
+      cwd: join(import.meta.dirname, '..'), env: { ...process.env, ...env }, input, encoding: 'utf8',
+      windowsHide: true, timeout: 15_000,
+    });
+    assert.ok(![token, f.endpoint].some(secret => (result.stdout + result.stderr).includes(secret)));
+    return result.status;
+  };
+  assert.equal(config('set', `ws://example.org/?tkn=${token}\n`), 1);
+  assert.equal(config('set', `${f.endpoint}/?tkn=${token}\n`), 0);
+  assert.equal(config('set', '\n'), 1);
+  assert.equal(config('set', `${f.endpoint}/?tkn=${token}\n`, '--direct-tls'), 1);
+  assert.throws(() => endpointSource({ ...env, VOICE_AHP_DIRECT_TLS: '1' }), /dedicated/);
+  const file = localFile('hosts.dpapi', env);
+  const stored = readFileSync(file);
+  assert.ok(!stored.includes(token) && !stored.includes(f.endpoint));
+  for (const desktop of [false, true]) {
+    const source = endpointSource(env, { discover: () => assert.fail('Unexpected discovery') });
+    const host = createHosts(source);
+    t.after(() => host.close());
+    const app = new Companion({ desktop, host, defaultName: 'Lead' });
+    const loaded = await app.act('connect', { revision: 0 });
+    assert.equal(f.authorized, true);
+    assert.match(loaded.sessions[0].detail, /^Fixture /);
+    assert.ok(!JSON.stringify(loaded).includes(token));
+    assert.equal(loaded.tpm, loaded.sessions[0].id);
+    await host.close();
+  }
+  writeFileSync(file, Buffer.from('damaged'));
+  assert.throws(() => endpointSource(env), /protected hosts/);
+  assert.deepEqual(endpointSource({ ...env, VOICE_AHP_URL: f.endpoint }).discover().map(s => s.label), ['Primary']);
+  writeFileSync(file, stored);
+  assert.equal(config('remove'), 0);
+  assert.match(endpointSource(env).label, /VS Code/);
+});
+
 test('the HTTP preview and confirmation reach only the reviewed Windows pipe chat', windows, async t => {
   const { app, events } = await fixture(t, { pipe: pipeName() });
-  const { origin, close } = await serve(app);
+  const { origin, close, authorization } = await serve(app);
   t.after(close);
   const post = async (action, fields) => {
     const response = await fetch(`${origin}/api`, {
-      method: 'POST', headers: { origin, 'content-type': 'application/json' },
+      method: 'POST', headers: { origin, authorization, 'content-type': 'application/json' },
       body: JSON.stringify({ revision: app.revision, action, ...fields }),
     });
     assert.equal(response.status, 200);
@@ -156,13 +282,16 @@ test('a desktop pin requires the exact local session, title and writable chat, a
   const b = await fixture(t, { pipe: pipeName() });
   let editors = [a.editor];
   const host = createHosts(endpointSource({ VOICE_TPM_SESSION: session }, {
-    desktop: true, discover: () => editors,
+    discover: () => editors,
   }));
   t.after(() => host.close());
   const app = new Companion({ desktop: true, host, defaultName: 'Lead' });
   const load = () => app.act('connect', { revision: app.revision });
   editors = [a.editor, { ...b.editor, connectionToken: undefined }];
   await assert.rejects(load(), /Incomplete/);
+  editors = [{ ...a.editor, pid: process.pid + 1 }];
+  await assert.rejects(load(), /changed|AHP request failed/);
+  assert.equal(a.authorized, undefined);
   assert.equal(a.events.length, 0);
   editors = [a.editor, { ...b.editor, instanceId: 'second' }];
   await assert.rejects(load(), /not be matched/);
@@ -381,6 +510,15 @@ test('a dedicated standalone TLS host can restart, but even a trusted replacemen
 
   const second = await approve();
   const restarted = await fixture(t, { pfx: original.pfx });
+  const directory = mkdtempSync(join(tmpdir(), 'companion-direct-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const local = { LOCALAPPDATA: directory };
+  const saved = spawnSync(process.execPath, ['hosts.mjs', 'set', 'Test', '--direct-tls'], {
+    cwd: join(import.meta.dirname, '..'), env: { ...process.env, ...local },
+    input: `${restarted.endpoint}/?tkn=${restarted.editor.connectionToken}\n`, windowsHide: true, timeout: 15_000,
+  });
+  assert.equal(saved.status, 0);
+  const stored = endpointSource(local);
   const checking = Promise.withResolvers();
   const proceed = Promise.withResolvers();
   const worker = startWorker(outbox, { async discover() {
@@ -397,7 +535,7 @@ test('a dedicated standalone TLS host can restart, but even a trusted replacemen
   const offline = Promise.withResolvers();
   let online = false;
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const scheduled = startWorker(outbox, { discover: () => online ? restarted.source.discover() : [] }, offline.resolve);
+  const scheduled = startWorker(outbox, { discover: () => online ? stored.discover() : [] }, offline.resolve);
   await offline.promise;
   assert.equal(outbox.status(second), 'waiting');
   const connected = once(restarted.listener, 'connection');
@@ -406,6 +544,7 @@ test('a dedicated standalone TLS host can restart, but even a trusted replacemen
   const [socket] = await connected;
   await once(socket, 'close');
   await scheduled.stop();
+  assert.equal(restarted.authorized, true);
   assert.equal(outbox.status(second), 'started');
   assert.deepEqual(restarted.events.filter(e => e.method === 'dispatchAction').map(e => e.params.action.turnId), [second]);
 });
@@ -447,7 +586,7 @@ test('plain loopback works online but a disconnected approval requires review an
   t.after(service.close);
   const post = async (action, fields) => {
     const response = await fetch(`${service.origin}/api`, {
-      method: 'POST', headers: { origin: service.origin, 'content-type': 'application/json' },
+      method: 'POST', headers: { origin: service.origin, authorization: service.authorization, 'content-type': 'application/json' },
       body: JSON.stringify({ action, revision: f.app.revision, ...fields }),
     });
     return response.json();

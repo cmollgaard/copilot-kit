@@ -64,6 +64,23 @@ async function desktop(replies, { enabled = true } = {}) {
 
 const spoken = (kind, target = '', text = '', ending = 'clear') => ({ kind, target, text, ending });
 
+test('desktop stills require both the enabled shortcut and the matching hold', async () => {
+  const app = await desktop([]);
+  const clips = [];
+  app.shortcut = { enabled: false, save(value) { this.enabled = value; } };
+  app.voice.interpret = clip => { clips.push(clip); return spoken('cancel'); };
+  const input = { audio: 'clip', image: 'window', windowHold: true };
+  await act(app, 'prepare');
+  await assert.rejects(act(app, 'voice', input), /unavailable/);
+  await act(app, 'release', input);
+  await act(app, 'prepare', { windowShortcut: true });
+  await act(app, 'release', { ...input, windowHold: false });
+  await act(app, 'release', input);
+  await act(app, 'prepare', { windowShortcut: false });
+  await act(app, 'release', input);
+  assert.deepEqual(clips, [{ audio: 'clip' }, { audio: 'clip' }, input, { audio: 'clip' }]);
+});
+
 test('a spoken discard overrides a switch, tell or choice, but not a mention in the body', async () => {
   const app = await desktop([
     spoken('switch', 'Design', '', 'discard'), spoken('tell', 'Design', 'Check this', 'discard'),

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { connect as openPipe } from 'node:net';
 import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
+import { configuredHosts, loopback } from './hosts.mjs';
 import { pipeOwner } from './outbox/windows.mjs';
 import { UserError } from './routing.mjs';
 
@@ -22,6 +23,7 @@ function endpoint(label, url, { editor, directTLS } = {}) {
           const identify = async () => {
             try {
               const owner = await pipeOwner(stream);
+              if (!owner.startsWith(`${editor.pid}/`)) throw new UserError('Local Agent Host has changed. Refresh sessions.');
               peer = hash('sha256', JSON.stringify(['pipe', owner, editor.instanceId, editor.endpoint.path]));
               request.end();
             } catch (error) {
@@ -44,77 +46,69 @@ function endpoint(label, url, { editor, directTLS } = {}) {
   };
 }
 
-function loopback(value) {
-  const url = URL.canParse(value) && new URL(value);
-  if (!['ws:', 'wss:'].includes(url.protocol) || !['127.0.0.1', '[::1]'].includes(url.hostname) ||
-      url.username || url.password || url.hash) {
-    throw new UserError('Use a loopback AHP WebSocket URL. Forward an authenticated remote connection first.');
-  }
-  return url;
+export async function discoverLocal(run = promisify(execFile)) {
+  const channels = [['code-tunnel.exe', 'Stable'], ['code-tunnel-insiders.exe', 'Insiders']];
+  const lists = await Promise.all(channels.map(async ([cli, channel]) => {
+    try {
+      // Registry output contains connection tokens. Never print or persist it.
+      const { stdout } = await run(cli, ['agent', 'endpoints', '--log', 'off'], { timeout, windowsHide: true });
+      return JSON.parse(stdout).endpoints.map(entry => ({ ...entry, channel }));
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      throw new UserError(`Cannot discover VS Code ${channel} hosts. Check the CLI and refresh sessions.`);
+    }
+  }));
+  if (!lists.some(Boolean)) throw new UserError('Put the Stable or Insiders VS Code CLI on PATH or configure an AHP host.');
+  return lists.flat().filter(Boolean);
 }
 
-async function discoverEditors() {
-  try {
-    // The CLI's machine-readable result includes connection tokens. Never print or persist it.
-    const { stdout } = await promisify(execFile)('code-tunnel.exe', ['agent', 'endpoints', '--log', 'off'], {
-      timeout, windowsHide: true,
-    });
-    return JSON.parse(stdout).endpoints;
-  } catch {
-    throw new UserError('Cannot discover local sessions. Check that a current VS Code CLI is on PATH.');
-  }
-}
-
-function editorEndpoints(entries) {
+function localEndpoints(entries) {
   const incomplete = 'Incomplete VS Code host discovery. Check the editor and refresh sessions.';
   if (!Array.isArray(entries)) throw new UserError(incomplete);
-  const hosts = new Map();
+  const hosts = new Map(), addresses = new Set();
   for (const entry of entries) {
-    if (typeof entry?.type !== 'string' || !entry.type) throw new UserError(incomplete);
-    if (entry.type !== 'editor') continue;
-    if (entry.schemaVersion !== 2 || entry.endpoint?.type !== 'socket' ||
+    if (entry?.schemaVersion !== 2 ||
         !Number.isSafeInteger(entry.pid) || entry.pid < 1 || typeof entry.instanceId !== 'string' || !entry.instanceId ||
-        typeof entry.connectionToken !== 'string' || !entry.connectionToken ||
-        typeof entry.endpoint.path !== 'string' || !/^\\\\\.\\pipe\\vscode-agent-host-[a-z0-9._-]+$/i.test(entry.endpoint.path)) {
-      throw new UserError(incomplete);
+        typeof entry.connectionToken !== 'string' || !entry.connectionToken.trim()) throw new UserError(incomplete);
+    const transport = entry.endpoint;
+    let address, editor, url;
+    if (entry.type === 'editor' && transport?.type === 'socket' && typeof transport.path === 'string' &&
+        /^\\\\\.\\pipe\\vscode-agent-host-[a-z0-9._-]+$/i.test(transport.path)) {
+      address = transport.path.toLowerCase();
+      url = new URL('ws://localhost/');
+      editor = entry;
+    } else if (entry.type === 'standalone' && transport?.type === 'tcp' &&
+        ['127.0.0.1', '::1', '[::1]'].includes(transport.host) &&
+        Number.isInteger(transport.port) && transport.port > 0 && transport.port <= 65535) {
+      url = loopback(`ws://${transport.host === '::1' ? '[::1]' : transport.host}:${transport.port}/`);
+      address = url.href;
+    } else throw new UserError(incomplete);
+    const identity = `${entry.type}:${entry.pid}:${entry.instanceId}`;
+    const prior = hosts.get(identity);
+    if (prior && prior.address === address && prior.token === entry.connectionToken) continue;
+    if (prior || addresses.has(address)) {
+      throw new UserError('Conflicting VS Code endpoints. Refresh sessions.');
     }
-    const identity = `editor:${entry.pid}:${entry.instanceId}`;
-    if (hosts.has(identity)) throw new UserError('Duplicate VS Code host. Refresh sessions.');
-    const url = new URL('ws://localhost/');
+    addresses.add(address);
     url.searchParams.set('tkn', entry.connectionToken);
-    hosts.set(identity, endpoint(`VS Code ${hash('sha256', identity).slice(0, 6)}`, url, { editor: entry }));
+    const label = `VS Code ${entry.channel ?? 'Stable'}${editor ? '' : ' standalone'} ${hash('sha256', identity).slice(0, 6)}`;
+    hosts.set(identity, { address, token: entry.connectionToken, host: endpoint(label, url, { editor }) });
   }
   if (!hosts.size) throw new UserError('No local VS Code Agent Host found. Open the Agents window and try again.');
-  return [...hosts.values()];
+  return [...hosts.values()].map(entry => entry.host);
 }
 
-export function endpointSource(env, { desktop = false, discover = discoverEditors } = {}) {
-  const pin = desktop && env.VOICE_TPM_SESSION;
-  const directTLS = env.VOICE_AHP_DIRECT_TLS === '1';
-  const configured = new Map();
-  for (const key of Object.keys(env)) {
-    if (!/^VOICE_AHP_URL(?:_|$)/i.test(key)) continue;
-    const match = /^VOICE_AHP_URL(?:_([A-Z][A-Z0-9_]*))?$/i.exec(key);
-    if (!match) throw new UserError('Use VOICE_AHP_URL or VOICE_AHP_URL_NAME with a label starting with a letter.');
-    const label = match[1] ?? 'Primary';
-    if (configured.has(label.toLowerCase())) throw new UserError('Use a distinct label for each AHP endpoint.');
-    const url = loopback(env[key]);
-    if (directTLS && (url.protocol !== 'wss:' || url.pathname !== '/' || configured.size ||
-        [...url.searchParams.keys()].some(key => key !== 'tkn'))) {
-      throw new UserError('Direct TLS requires one dedicated AHP host at a loopback wss: root URL.');
-    }
-    configured.set(label.toLowerCase(), endpoint(label, url, { directTLS }));
-  }
-  if (configured.size) {
-    if (pin) throw new UserError('A pinned local TPM requires local VS Code discovery.');
+export function endpointSource(env, { discover = discoverLocal } = {}) {
+  const pin = env.VOICE_TPM_SESSION;
+  const configured = configuredHosts(env).map(({ label, url, directTLS }) => endpoint(label, url, { directTLS }));
+  if (configured.length) {
     return {
-      label: 'Configured AHP hosts', loadLabel: 'Load AHP sessions',
-      discover: () => [...configured.values()],
+      label: 'Configured AHP hosts', loadLabel: 'Load AHP sessions', pin,
+      discover: () => configured,
     };
   }
-  if (directTLS) throw new UserError('Set a dedicated VOICE_AHP_URL before enabling direct TLS.');
   return {
     label: 'Local VS Code Agent Host', loadLabel: 'Load VS Code sessions', pin,
-    discover: async () => editorEndpoints(await discover()),
+    discover: async () => localEndpoints(await discover()),
   };
 }

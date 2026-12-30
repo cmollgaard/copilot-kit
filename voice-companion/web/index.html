@@ -52,10 +52,15 @@
               <strong id="micState">Microphone disabled</strong>
               <button class="primary" id="arm">Enable mic + auto-send</button>
             </div>
+            <p id="attachment" hidden></p>
             <p id="shortcutHint"></p>
             <label class="check" id="singleKey">
               <input type="checkbox" id="f8">
               <span>Also use F8 while enabled. This takes F8 away from other apps.</span>
+            </label>
+            <label class="check" id="windowKey">
+              <input type="checkbox" id="windowShortcut">
+              <span>AltGr+comma adds one still of the active window at press. Astra sees it even on "discard". Remember this shortcut.</span>
             </label>
           </section>
           <section id="clarify" hidden aria-labelledby="which">

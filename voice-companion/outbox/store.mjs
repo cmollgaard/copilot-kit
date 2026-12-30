@@ -1,29 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { UserError } from '../routing.mjs';
-import { protect, senderIdentity, unprotect } from './windows.mjs';
+import { localFile, protect, senderIdentity, unprotect } from './windows.mjs';
 
 let sender;
-
-function localFile() {
-  const root = process.env.LOCALAPPDATA;
-  if (process.platform !== 'win32' || !/^[a-z]:\\/i.test(root)) {
-    throw new UserError('The protected outbox needs Windows local application data.');
-  }
-  const directory = join(root, 'copilot-kit', 'voice-companion');
-  const repo = join(import.meta.dirname, '..', '..');
-  const app = existsSync(join(repo, '.git')) ? repo : join(import.meta.dirname, '..');
-  const file = join(directory, 'outbox.sqlite');
-  const existing = [file, directory].find(existsSync);
-  const location = relative(app, existing ? realpathSync(existing) : directory);
-  if (!isAbsolute(location) && location !== '..' && !location.startsWith(`..${sep}`)) {
-    throw new UserError('The Windows outbox must be outside the companion checkout.');
-  }
-  mkdirSync(directory, { recursive: true });
-  return file;
-}
 
 // A blocked or uncertain predecessor must not be overtaken by a later online send.
 const first = `NOT EXISTS (
@@ -34,7 +14,7 @@ const first = `NOT EXISTS (
 export class Outbox {
   #db;
 
-  constructor(file = localFile()) {
+  constructor(file = localFile('outbox.sqlite')) {
     sender ??= senderIdentity(process.pid);
     this.#db = new DatabaseSync(file, { timeout: 5_000 });
     this.#db.exec(`

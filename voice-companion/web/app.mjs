@@ -10,18 +10,23 @@ const waiting = {
   prepare: 'Checking the recipient...', review: 'Checking the destination chat...', publish: 'Starting the local session...',
 };
 const desktop = location.hash === '#overlay' ? window.chrome?.webview : undefined;
+let authorization;
 let state, busy, press, audio, image, uncertainApproval;
-let armed = false, recording = false, hideTimer;
+let armed = false, arming = false, recording = false, windowHold = false, hideTimer;
 let unavailable = false;
+
+function post(path, access, body, timeout) {
+  return fetch(path, {
+    method: 'POST', credentials: 'omit', redirect: 'error',
+    headers: { 'Content-Type': 'application/json', ...(access && { Authorization: access }) },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  });
+}
 
 async function request(action, input = {}) {
   const timeout = ['voice', 'release'].includes(action) ? 90_000 : ['state', 'health'].includes(action) ? 5_000 : 45_000;
-  const response = await fetch('/api', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, revision: state?.revision, ...input }),
-    signal: AbortSignal.timeout(timeout),
-  });
+  const response = await post('/api', authorization, { action, revision: state?.revision, ...input }, timeout);
   return response.json();
 }
 
@@ -82,6 +87,7 @@ async function act(action, input) {
     unavailable = false;
     $('fatal').hidden = $('recover').hidden = true;
     const unchanged = recovering && state?.revision === result.state.revision;
+    if (desktop && !state) $('windowShortcut').checked = result.state.windowShortcut === true;
     state = result.state;
     renderOutbox(result.outbox);
     if (action === 'type' && $('text').value === input.text && (!result.error || state.preview)) $('text').value = '';
@@ -92,9 +98,7 @@ async function act(action, input) {
     const error = result.error || (recovering && activity?.status === 'failed' && 'The last request failed. Check the destination.');
     const notice = action === 'cancelDelivery' ? 'Removed from Outbox.' : unchanged ? 'Status checked. No request was repeated.' : state.notice;
     notify(state.preview?.error && action !== 'cancelDelivery' ? '' : error || notice, Boolean(error));
-    if (desktop && action === 'prepare' && !result.error && !needsHost() && state.current) {
-      desktop.postMessage($('f8').checked ? 'arm-f8' : 'arm');
-    }
+    if (desktop && action === 'prepare') return !result.error && !needsHost() && Boolean(state.current);
     if (desktop && !state.preview && !state.choices && !audio) {
       if (!result.error && action === 'cancel') hideOverlay();
       else if (action === 'release' && !result.error && state.notice.startsWith('Choose')) layout(false);
@@ -216,7 +220,7 @@ function render() {
   $('hosting').hidden = !state.canPublish;
   $('publish').textContent = state.published ? 'Published locally' : 'Publish locally';
   $('foot').textContent = desktop ? 'Shortcut: release to send. Typing: review first.'
-    : !canRecord ? 'Mic off. Run start.cmd --live for voice.'
+    : !canRecord ? (canConnect ? 'Typing only. Review before sending.' : 'Mic off. Run start.cmd --live for voice.')
     : 'Only approved text goes to a chat.';
   $('review').hidden = !preview;
   $('compose').hidden = Boolean(preview);
@@ -263,7 +267,7 @@ function render() {
 }
 
 function lock() {
-  const blocked = busy || unavailable || Boolean(press) || recording;
+  const blocked = busy || arming || unavailable || Boolean(press) || recording;
   const deciding = Boolean(state.choices || state.preview);
   const navigating = deciding || Boolean(audio);
   for (const button of document.querySelectorAll('button, textarea, select, input')) {
@@ -283,20 +287,20 @@ function lock() {
   $('text').disabled ||= needsHost();
   $('preview').disabled ||= needsHost() || !$('text').value.trim();
   if (desktop) {
-    const shortcut = $('f8').checked ? 'F8 or Ctrl+Alt+Space' : 'Ctrl+Alt+Space';
+    const shortcut = $('f8').checked ? 'F8 or AltGr+Space' : 'AltGr+Space (Ctrl+Alt+Space)';
     const inactive = needsHost() || !state.current;
     $('hide').disabled = recording || busy;
     $('arm').disabled ||= !armed && (inactive || deciding);
     $('arm').textContent = armed ? 'Disable mic' : 'Enable mic + auto-send';
     $('arm').className = armed ? 'quiet' : 'primary';
-    $('singleKey').hidden = armed;
+    $('singleKey').hidden = $('windowKey').hidden = armed;
     $('micState').textContent = recording ? 'Recording' : armed ? 'Mic off / auto-send on' : 'Microphone off';
     $('shortcut').classList.toggle('recording', recording);
     $('shortcutHint').textContent = recording ? 'Release to send. Say "discard" last to cancel. At 30 seconds the recording is cancelled.'
       : armed && state.choices ? `Hold ${shortcut} and say a number or "discard".`
-      : armed ? `Hold ${shortcut} to talk. Release to send, or say "discard" last.`
-      : 'Release sends audio to Astra, including "discard". Clear messages go without review. Offline text stays on this PC until delivered or cancelled. This can use credits. No screen or session names.';
-    desktop.postMessage(blocked || audio || state.preview || inactive ? 'block' : 'allow');
+      : armed ? `Hold ${shortcut} for audio.${state.windowShortcut ? ' AltGr+comma adds the active window.' : ''} Release to send, or say "discard" last.`
+      : 'AltGr+Space (Ctrl+Alt+Space) and F8 send audio only to Astra, including "discard". Clear messages go without review. Offline text stays on this PC until delivered or cancelled. This can use credits.';
+    desktop.postMessage(!armed || blocked || audio || state.preview || inactive ? 'block' : 'allow');
     if (armed && inactive) desktop.postMessage('disarm');
   }
 }
@@ -460,26 +464,51 @@ function layout(compact) {
 
 function hideOverlay() {
   clearTimeout(hideTimer);
+  attachment('');
   $('playback').pause();
   desktop.postMessage('hide');
   layout(true);
 }
 
+function attachment(text) {
+  $('attachment').textContent = text;
+  $('attachment').hidden = !text;
+}
+
 async function onDesktopMessage({ data }) {
   clearTimeout(hideTimer);
   if (data === 'expand') return layout(false);
-  if (data === 'armed' || data === 'armed-f8' || data === 'disarmed') {
-    armed = data !== 'disarmed';
+  if (data.startsWith('armed')) {
+    // Save only successfully registered shortcuts. Keep capture blocked until
+    // the recipient check returns, and never undo a lock or disarm during it.
+    if (!arming) return desktop.postMessage('disarm');
+    const ready = await act('prepare', { windowShortcut: data.includes('-window') });
+    armed = arming && ready === true;
+    arming = false;
+    attachment('');
     if (armed) {
-      $('f8').checked = data === 'armed-f8';
+      $('f8').checked = data.includes('-f8');
       hideOverlay();
-    }
+    } else desktop.postMessage('disarm');
+  } else if (data === 'disarmed') {
+    armed = arming = false;
+    attachment('');
   } else if (data === 'f8-error') {
+    arming = false;
     $('f8').checked = false;
-    notify('F8 is in use. Mic still off. Enable again to use Ctrl+Alt+Space alone.', true);
-  } else if (data === 'recording') {
+    notify('F8 is in use. Mic still off. Enable again without F8.', true);
+  } else if (data === 'window-error') {
+    arming = false;
+    $('windowShortcut').checked = false;
+    notify('AltGr+comma is in use. Mic still off. Enable again for audio only.', true);
+  } else if (data === 'recording' || data === 'recording-window') {
     recording = true;
+    windowHold = data === 'recording-window';
+    attachment(windowHold ? 'Checking active window...' : 'Audio only');
     notify('');
+  } else if (data === 'window-ready' || data === 'window-unavailable') {
+    if (recording && windowHold) attachment(data === 'window-ready' ? 'Window still attached' : 'Window unavailable. Audio only.');
+    return;
   } else if (data === 'short') {
     recording = false;
     hideOverlay();
@@ -493,20 +522,27 @@ async function onDesktopMessage({ data }) {
       lock();
       let encoded;
       try {
-        const samples = new Int16Array(Uint8Array.fromBase64(data.slice(4)).buffer);
+        const [pcm, still] = data.slice(4).split(':');
+        const samples = new Int16Array(Uint8Array.fromBase64(pcm).buffer);
         if (samples.length < minReleaseSamples) hideOverlay();
         else if (samples.some(value => value !== 0)) {
-          encoded = new Uint8Array(await wave(samples).arrayBuffer()).toBase64();
+          encoded = { audio: new Uint8Array(await wave(samples).arrayBuffer()).toBase64() };
+          if (windowHold && state.windowShortcut && still) {
+            encoded.windowHold = true;
+            encoded.image = still;
+          }
+          if (windowHold) attachment(encoded.image ? 'Window still attached' : 'Window unavailable. Audio only.');
         } else notify('Silent recording. Nothing sent.');
       } catch {
         notify('Could not prepare the recording. Nothing sent.', true);
       } finally {
         busy = false;
       }
-      if (encoded && armed) return act('release', { audio: encoded });
+      if (encoded && armed) return act('release', encoded);
     }
   } else {
     recording = false;
+    attachment('');
     const reasons = {
       limit: '30-second limit reached. Recording discarded. Nothing sent.',
       cancelled: 'Recording discarded. Nothing sent.',
@@ -522,7 +558,12 @@ if (desktop) {
   document.documentElement.classList.add('desktop', 'compact');
   $('viewMode').hidden = $('hide').hidden = false;
   $('stop').textContent = 'Quit';
-  $('arm').onclick = () => armed ? desktop.postMessage('disarm') : act('prepare');
+  $('arm').onclick = () => {
+    if (armed) return desktop.postMessage('disarm');
+    arming = true;
+    lock();
+    desktop.postMessage('arm' + ($('f8').checked ? '-f8' : '') + ($('windowShortcut').checked ? '-window' : ''));
+  };
   $('viewMode').onclick = () => {
     clearTimeout(hideTimer);
     layout(!document.documentElement.classList.contains('compact'));
@@ -532,7 +573,29 @@ if (desktop) {
   new ResizeObserver(() => layout(document.documentElement.classList.contains('compact'))).observe(document.body);
 }
 
-await act('state');
+async function openBrowser() {
+  const ticket = location.hash.slice(1);
+  history.replaceState(null, '', '/');
+  if (!ticket) return;
+  const response = await post('/open', `Bearer ${ticket}`, {}, 5000);
+  if (response.ok) return response.text();
+  if (response.status !== 403) throw new Error('Browser launch failed.');
+}
+
+if (!desktop) {
+  let error = 'Press Enter in the companion launcher to open a fresh window.';
+  try {
+    authorization = await openBrowser();
+  } catch {
+    error = 'Cannot reach the companion. Check that the launcher is running, then press Enter there to reopen.';
+  }
+  if (!authorization) {
+    $('fatal').hidden = false;
+    $('fatal').textContent = error;
+    $('recover').hidden = $('stop').hidden = true;
+  }
+}
+if (desktop || authorization) await act('state');
 if (desktop && state) desktop.postMessage('ready');
 setInterval(async () => {
   if (busy || press || recording || unavailable || !(state?.connected || state?.published || (state && outboxVersion))) return;

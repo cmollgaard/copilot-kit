@@ -212,6 +212,7 @@ export function createHosts(source, outbox) {
   async function checkSession(session, title, named) {
     const live = await catalog();
     if (!live.some(s => s.id === session.id && s.key === session.key && s.title === title) ||
+        (session.pinned && live.filter(s => s.resource === session.resource).length !== 1) ||
         (named && findDefault(live, title) !== session.id)) throw new UserError(unavailable);
   }
 
@@ -294,11 +295,12 @@ export function createHosts(source, outbox) {
         return summary;
       });
     },
-    resolvePin: source.pin && ((list, name) => {
+    resolvePin: source.pin !== undefined && ((list, name) => {
       const matches = list.filter(s => sessions.get(s).resource === source.pin);
       if (matches.length !== 1 || matches[0].title !== name) {
-        throw new UserError('The requested local TPM could not be matched. No other session was selected.');
+        throw new UserError('The requested TPM could not be matched on exactly one host. No other session was selected.');
       }
+      sessions.get(matches[0]).pinned = true;
       return matches[0];
     }),
     review,

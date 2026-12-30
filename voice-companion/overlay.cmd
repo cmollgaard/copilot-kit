@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0start.cmd" --overlay
+call "%~dp0start.cmd" --overlay %*

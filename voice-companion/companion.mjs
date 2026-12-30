@@ -6,11 +6,12 @@ export class Companion {
   revision = 0;
   notice = '';
 
-  constructor({ host, voice, defaultName = 'TPM', desktop = false } = {}) {
+  constructor({ host, voice, defaultName = 'TPM', desktop = false, shortcut } = {}) {
     this.host = host;
     this.voice = voice;
     this.defaultName = defaultName;
     this.desktop = desktop;
+    this.shortcut = shortcut;
     this.sessions = host ? [] : examples;
     this.current = this.tpm = host ? null : 'lead';
   }
@@ -28,7 +29,7 @@ export class Companion {
       activity: this.activity && { ...this.activity },
       disconnected: connected && this.host.disconnected, canWait: this.canWait,
       canConnect: Boolean(this.host), sourceLabel: this.host?.label, loadLabel: this.host?.loadLabel,
-      canRecord: Boolean(voice),
+      canRecord: Boolean(voice), windowShortcut: this.shortcut?.enabled,
       canPublish: Boolean(voice?.canPublish), published: Boolean(voice?.published),
       sessions: this.sessions.map(({ id, title, detail }) => ({ id, title, detail })),
       choices: pending?.choices.map(s => s.id),
@@ -152,7 +153,9 @@ export class Companion {
       if (!this.sessions.length) throw new UserError('The host lists no available sessions. Refresh the session list.');
     }
     if (action === 'prepare' && this.desktop && this.host && this.voice && !this.pending) {
+      this.voiceReady = false;
       await this.review(this.sessions.find(s => s.id === this.current), { automatic: true });
+      this.shortcut?.save(input.windowShortcut === true);
       this.voiceReady = true;
       return;
     }
@@ -171,12 +174,17 @@ export class Companion {
     let intent;
     if (action === 'type' && typeof input.text === 'string') {
       intent = parseTyped(input.text, this.sessions, this.pending);
-    } else if (release || (action === 'voice' && this.voice)) {
+    } else if (release || (action === 'voice' && this.voice && !this.desktop)) {
       this.activity.step = 'voice';
       this.checkChoiceExpiry();
       try {
         if (release) {
-          const result = await this.voice.interpret({ audio: input.audio }, [], Boolean(this.pending), true);
+          const clip = { audio: input.audio };
+          if (this.shortcut?.enabled && input.windowHold === true) {
+            clip.windowHold = true;
+            clip.image = input.image;
+          }
+          const result = await this.voice.interpret(clip, [], Boolean(this.pending), true);
           if (result === undefined) return; // A short clip leaves any pending choice intact.
           intent = releaseIntent(result);
         } else {
